@@ -29,7 +29,7 @@ test("flashcard refinement reuses practice directory and preview while concealin
  assert.match(source, /card.id===q.id\?currentButton/);
  assert.doesNotMatch(source, /trackStudyAnswer|stampLearningRecord/);
  const page=await text("app/page.tsx");
- assert.match(page, /const subjectGroup = source\?\.groupName/);
+ assert.match(page, /const sourceName = .*sourceBankNames\.get\(activeBankId\)/);
  const css=await text("app/components/FlashcardStudy.css");
  assert.match(css, /max-width:850px/);
  assert.match(css, /safe-area-inset-bottom/);
@@ -85,10 +85,16 @@ test("regex search finds raw stems and options and rejects unsafe or malformed p
 
 test("flashcards validate source answers and preserve chapters without changing scoring", async () => {
   const output=ts.transpileModule(await text("app/lib/flashcards.ts"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
-  const {parseFlashcards,questionFlashcard,isFlashcardBank}=await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const {parseFlashcards,questionFlashcard,isFlashcardBank,flashcardSourceBankName,sourceFlashcardDeckId}=await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
   const input={format:"hongdou-flashcards",version:1,bank:{name:"测试",cards:[{front:"正面",back:"反面",category:"章节"}]}};
   const before=structuredClone(input);const bank=parseFlashcards(input);
   assert.ok(isFlashcardBank(bank));assert.equal(bank.questions[0].category,"章节");assert.equal(bank.questions[0].flashcardAnswer,"反面");assert.deepEqual(input,before);
+  const sourceNames = new Map([["a", "眼科人卫"], ["b", "眼科军医"]]);
+  const legacy = {id:sourceFlashcardDeckId("a"),name:"旧名 · 闪卡",groupName:"同一科目"};
+  assert.equal(flashcardSourceBankName(legacy,sourceNames), "眼科人卫");
+  assert.equal(flashcardSourceBankName({...legacy,id:sourceFlashcardDeckId("b")},sourceNames), "眼科军医");
+  assert.equal(flashcardSourceBankName(legacy,new Map()), "旧名");
+  assert.equal(flashcardSourceBankName({...legacy,id:"imported"},sourceNames), undefined);
   assert.throws(()=>parseFlashcards({...input,version:2}));assert.throws(()=>parseFlashcards({...input,bank:{cards:[{front:"题目",back:""}]}}));
   const q={id:"one",stem:"小题",sharedStem:"病例",category:"章节",options:[{label:"A",text:"正确"},{label:"B",text:"错误"}],answer:["A"],multiple:false};
   const card=questionFlashcard(q);assert.equal(card.stem,"病例\n小题");assert.match(card.flashcardAnswer,/正确/);assert.doesNotMatch(card.flashcardAnswer,/错误/);
@@ -403,6 +409,23 @@ test("killed questions never enter printed notes or archive payloads", async () 
   assert.deepEqual(snapshot.questions.map(q => q.id), ["keep"]);
   assert.deepEqual(snapshot.notes, {keep:"保留笔记"});
   assert.deepEqual({rows,notes},before);
+});
+
+test("bank notes are grouped by stable bank ID and export their own images and detached notes", async () => {
+  const { groupBankNotes, buildNoteArchiveHtml } = await loadNotePdfExport();
+  const a = {id:"bank-a",name:"同名题库"}, b = {id:"bank-b",name:"同名题库"};
+  const question = {id:"one",sourceNumber:"1",category:"章节",stem:"第一题",options:[],answer:[],multiple:false};
+  const groups = groupBankNotes([
+    {bank:a,question,markdown:"![笔记图片](data:image/jpeg;base64,QUJDRA==)"},
+    {bank:b,question:{...question,id:"foreign"},markdown:"别库私有笔记"},
+    {bank:a,question:{...question,id:"two"},markdown:"不受当前筛选的笔记"},
+  ]);
+  assert.deepEqual(groups.map(group => [group.bank.id, group.entries.length]), [["bank-a",2],["bank-b",1]]);
+  const entries = groups[0].entries;
+  const html = buildNoteArchiveHtml({name:a.name,questions:entries.map(entry=>entry.question),notes:Object.fromEntries(entries.map(entry=>[entry.question.id,entry.markdown]))});
+  assert.match(html, /<img src="data:image\/jpeg;base64,QUJDRA=="/);
+  assert.match(html, /不受当前筛选的笔记/);
+  assert.doesNotMatch(html, /别库私有笔记/);
 });
 
 test("study controls stay above long notes and AI replies with concise disease fields", async () => {
@@ -1340,7 +1363,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.3.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.4");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2094,7 +2117,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.3.1");
+  assert.equal(JSON.parse(packageJson).version, "2.7.4");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2474,7 +2497,7 @@ test("builds a compact print-ready export from featured and annotated questions 
   const html = buildNotePdfHtml("传染病题库", sections, notes);
   assert.doesNotMatch(html, /AVECOVE ELAPSE · v/);
   assert.match(html, /注意鉴别/);
-  assert.match(html, /仅收录精选题与带批注题/);
+  assert.match(html, /保留题干、选项、答案、批注和解析来源/);
   assert.match(html, /columns:2/);
 });
 
@@ -2592,7 +2615,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.3.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.4");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2653,7 +2676,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.3.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.4");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2671,7 +2694,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.3.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.4");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2691,7 +2714,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.3.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.4");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);

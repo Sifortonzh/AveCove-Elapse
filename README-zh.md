@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.3.1" src="https://img.shields.io/badge/version-2.7.3.1-b43d35" />
+    <img alt="版本 2.7.4" src="https://img.shields.io/badge/version-2.7.4-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.3.1：** 闪卡知识树移到批注与笔记下方，以带连线的流程图展示，可切换 Markdown 原文。增、删、改、查、斩弹窗精简说明，医学题型仅显示代号。
+> **v2.7.4：** 从题目生成的闪卡按来源题库分组；笔记按题库折叠展示，支持一键导出离线 HTML；笔记和批注图片可点击放大。
 >
 > **v2.7.3：** 藏经阁新版提醒与保留记录导入、移动章节后重排顺序练习、以闪卡为锚点生成 Markdown 知识树，以及精简刷题控件。
 >

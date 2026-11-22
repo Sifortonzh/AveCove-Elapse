@@ -22,13 +22,14 @@ import AccountAvatar from "./components/AccountAvatar";
 import InfoNotice from "./components/InfoNotice";
 import FlashcardGuide from "./components/FlashcardGuide";
 import FlashcardStudy, { FlashcardImport } from "./components/FlashcardStudy";
-import { isFlashcardBank, questionFlashcard } from "./lib/flashcards";
+import { flashcardSourceBankName, isFlashcardBank, questionFlashcard, sourceFlashcardDeckId } from "./lib/flashcards";
 import PavilionAnnotationDialog from "./components/PavilionAnnotationDialog";
 import { syncHasProblem } from "./lib/sync-feedback";
 import { automaticThemeNames, dailyQuoteIndex, homeDetails, homeQuotes, languageNames, systemLanguageNames, nextTheme, resolveClockDark, resolveSystemDark, resolveUiLanguage, uiLanguages, uiText, type ThemeMode, type UiLanguage, type UiLanguageMode } from "./lib/ui-preferences";
 import { useStudyTracker } from "./components/useStudyTracker";
 import { MathText } from "./components/MathText";
 import { QuestionImages } from "./components/QuestionImages";
+import { ZoomableImage } from "./components/ImagePreview";
 import { extractQuestionFileText, importQuestionFile, QuestionRecognitionError, type ImportUpdate } from "./lib/file-import";
 import { AI_SOURCE_CONVERSION_PROMPT, downloadAiSourcePackage } from "./lib/ai-source-export";
 import {
@@ -71,7 +72,7 @@ import { deleteQuestionAndRenumber, insertQuestionAfter, moveQuestionChapter, or
 import { applyBatchAnswers, pendingAnswerQuestions, type BatchAnswerEntry } from "./lib/batch-answer";
 import { hasOptionAnnotation, hasQuestionNote, noteImageMarkdown, remapOptionAnnotations } from "./lib/note-annotations";
 import { markdownInlineTokens, readMarkdownTable } from "./lib/markdown-table";
-import { collectNoteExportSections, downloadBankNoteArchive, printNotePdf } from "./lib/note-pdf-export";
+import { collectNoteExportSections, downloadBankNoteArchive, groupBankNotes, printNotePdf } from "./lib/note-pdf-export";
 
 type Progress = Record<string, "correct" | "wrong">;
 type Scope = "all" | "unanswered" | "wrong" | "favorite";
@@ -253,18 +254,20 @@ function inlineMarkdown(text: string): ReactNode[] {
 }
 
 function MarkdownNotePreview({ value, empty = "还没有可预览的内容。" }: { value: string; empty?: string }) {
-  const lines = value.replace(/!\[[^\]]*\]\(data:image\/jpeg;base64,[A-Za-z0-9+/=]+\)/g, "📷 笔记图片（进入题目查看）").replace(/```elapse-ink\n[^`]+\n```/g, "✎ 已保存手绘笔记（进入题目查看）").replace(/\r/g, "").split("\n");
+  const lines = value.replace(/```elapse-ink\n[^`]+\n```/g, "✎ 已保存手绘笔记（进入题目查看）").replace(/\r/g, "").split("\n");
   let tableEnd = 0;
-  const tableCell = inlineMarkdown;
+  const tableCell = (text: string) => inlineMarkdown(text.replace(/!\[[^\]]*\]\(data:image\/jpeg;base64,[A-Za-z0-9+/=]+\)/g, "📷 笔记图片"));
   const rendered = lines.map((line, index) => {
     if (index < tableEnd) return null;
+    const image = /^!\[([^\]]*)\]\((data:image\/jpeg;base64,[A-Za-z0-9+/=]+)\)$/.exec(line.trim());
+    if (image) return <ZoomableImage key={index} src={image[2]} alt={image[1] || "笔记图片"} />;
     const table = readMarkdownTable(lines, index);
     if (table) {
       tableEnd = table.next;
       return <div className="markdown-table-scroll" key={index}><table><thead><tr>{table.headers.map((cell, column) => <th scope="col" key={column}>{tableCell(cell)}</th>)}</tr></thead><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, column) => column === 0 ? <th scope="row" key={column}>{tableCell(cell)}</th> : <td key={column}>{tableCell(cell)}</td>)}</tr>)}</tbody></table></div>;
     }
     let kind: MarkdownLineKind = "paragraph";
-    let content = line;
+    let content = line.replace(/!\[[^\]]*\]\(data:image\/jpeg;base64,[A-Za-z0-9+/=]+\)/g, "📷 笔记图片");
     if (!line.trim()) kind = "space";
     else if (line.startsWith("### ")) { kind = "heading3"; content = line.slice(4); }
     else if (line.startsWith("## ")) { kind = "heading2"; content = line.slice(3); }
@@ -2140,6 +2143,7 @@ export default function HomePage() {
 
   const resolvedDark = settings.themeMode === "auto" ? clockDark : settings.themeMode === "system" ? systemDark : settings.themeMode === "dark";
   const flashDeck = questionBanks.find(bank => bank.id === flashcardId && isFlashcardBank(bank));
+  const sourceBankNames = useMemo(() => new Map(questionBanks.filter(bank => !isFlashcardBank(bank)).map(bank => [bank.id, bank.name])), [questionBanks]);
   const currentPublicationBank = learningMode !== "english" && view === "quiz" && !sessionIsExam ? activeBankId : view === "flashcards" ? flashDeck?.id : null;
   const publicationBank = questionBanks.find(bank => bank.id === currentPublicationBank);
   const publicationAccount = account?.id;
@@ -2183,12 +2187,10 @@ export default function HomePage() {
   const addFlashcard = async (question:QuizQuestion, content?:string) => {
     try {
       const card = questionFlashcard(question, content);
-      const id = `flashdeck-${activeBankId ?? "demo"}`;
+      const id = sourceFlashcardDeckId(activeBankId);
       const existing = questionBanks.find(bank=>bank.id===id);
-      const source = questionBanks.find(bank => bank.id === activeBankId);
-      const priorGroup = existing?.groupName;
-      const subjectGroup = source?.groupName || (priorGroup && !existing?.questions.some(q => q.category === priorGroup) ? priorGroup : "") || suggestQuestionBankGroup(bankName, questions) || "其他";
-      await saveFlashDeck({...existing,id,name:existing?.name ?? `${bankName} · 闪卡`,groupName:subjectGroup,questions:[...(existing?.questions.filter(q=>q.id!==card.id)??[]),card],importedAt:existing?.importedAt??new Date().toISOString()});
+      const sourceName = (activeBankId && sourceBankNames.get(activeBankId)) || bankName;
+      await saveFlashDeck({...existing,id,name:existing?.name ?? `${sourceName} · 闪卡`,groupName:sourceName,sourceTitle:sourceName,questions:[...(existing?.questions.filter(q=>q.id!==card.id)??[]),card],importedAt:existing?.importedAt??new Date().toISOString()});
       if (notes[question.id]) flashNote(card.id,notes[question.id]);
       setToast("已加入唯快不破 ⚡ 同源题库自动归组，笔记已保留。");
     } catch(e) { setToast(e instanceof Error?e.message:"制作闪卡失败"); }
@@ -2237,7 +2239,7 @@ export default function HomePage() {
           onEnglish={() => switchLearningMode("english")}
         />
       ) : (view === "banks" || view === "flashcards") ? (
-        <QuestionBankPage flashcards={view === "flashcards"}
+        <QuestionBankPage flashcards={view === "flashcards"} sourceBankNames={sourceBankNames}
           language={language}
           banks={questionBanks.filter(bank => view === "flashcards" ? isFlashcardBank(bank) : !isFlashcardBank(bank))}
           singleOnly={settings.questionTypes === "single"}
@@ -2482,10 +2484,11 @@ function reconcileQuestionBankOrder(order: string[], ids: string[]) {
   return [...order.filter((id, index) => available.has(id) && order.indexOf(id) === index), ...ids.filter((id) => !order.includes(id))];
 }
 
-function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, activeBankId, progress, favorites, favoriteStars, notes, singleOnly, killedQuestions, onHome, onImport, onRequests, onImportAnswers, onSelect, onUpdate, onToggleFeatured, onDelete, onReset }: {
+function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, language, banks, activeBankId, progress, favorites, favoriteStars, notes, singleOnly, killedQuestions, onHome, onImport, onRequests, onImportAnswers, onSelect, onUpdate, onToggleFeatured, onDelete, onReset }: {
   language: UiLanguage;
   banks: SavedQuestionBank[];
   flashcards?: boolean;
+  sourceBankNames: ReadonlyMap<string, string>;
   onGroupSaved: () => Promise<void>;
   singleOnly: boolean;
   killedQuestions: string[];
@@ -2536,19 +2539,20 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
   const autoLocatedBank = useRef<string | null>(null);
   const libraryRoot = useRef<HTMLDivElement>(null);
   const keyword = query.trim();
+  const displayGroups = useMemo(() => new Map(banks.map(bank => [bank.id, (flashcards ? flashcardSourceBankName(bank, sourceBankNames) : undefined) || bank.groupName || (flashcards ? bank.name : UNGROUPED_BANKS)])), [banks, flashcards, sourceBankNames]);
   const filteredBanks = useMemo(() => {
     const terms = getSearchTerms(query);
     if (!terms.length) return banks;
     return banks.filter((bank) => {
-      const searchable = [bank.name, bank.groupName, bank.description, bank.sourceTitle, bank.edition, bank.author]
+      const searchable = [bank.name, displayGroups.get(bank.id), bank.description, bank.sourceTitle, bank.edition, bank.author]
         .join(" ")
         .toLocaleLowerCase("zh-CN");
       return terms.every((term) => searchable.includes(term.toLocaleLowerCase("zh-CN")));
     });
-  }, [banks, query]);
+  }, [banks, displayGroups, query]);
   const availableGroupNames = useMemo(
-    () => [...new Set(banks.map((bank) => bank.groupName || UNGROUPED_BANKS))],
-    [banks],
+    () => [...new Set(displayGroups.values())],
+    [displayGroups],
   );
   const availableBankIds = useMemo(() => banks.map((bank) => bank.id), [banks]);
 
@@ -2556,23 +2560,19 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
     let active = true;
     void Promise.all([loadQuestionBankGroupOrder(), loadQuestionBankOrder(), loadQuestionBankSortMode()]).then(([savedGroupOrder, savedBankOrder, savedSortMode]) => {
       if (!active) return;
-      const nextGroupOrder = reconcileQuestionBankGroupOrder(savedGroupOrder, availableGroupNames);
-      const nextBankOrder = reconcileQuestionBankOrder(savedBankOrder, availableBankIds);
-      setGroupOrder(nextGroupOrder);
-      setBankOrder(nextBankOrder);
+      setGroupOrder(savedGroupOrder);
+      setBankOrder(reconcileQuestionBankOrder(savedBankOrder, [...new Set([...savedBankOrder, ...availableBankIds])]));
       setSortMode(savedSortMode);
       setLibraryReady(true);
-      if (JSON.stringify(nextGroupOrder) !== JSON.stringify(savedGroupOrder)) void saveQuestionBankGroupOrder(nextGroupOrder);
-      if (JSON.stringify(nextBankOrder) !== JSON.stringify(savedBankOrder)) void saveQuestionBankOrder(nextBankOrder);
     });
     return () => { active = false; };
-  }, [availableBankIds, availableGroupNames]);
+  }, [availableBankIds]);
 
   useEffect(() => {
     if (!libraryReady || !activeBankId || autoLocatedBank.current === activeBankId) return;
     const bank = banks.find((entry) => entry.id === activeBankId);
     if (!bank) return;
-    const groupName = bank.groupName || UNGROUPED_BANKS;
+    const groupName = displayGroups.get(bank.id) || UNGROUPED_BANKS;
     let scrollFrame = 0;
     let timeout = 0;
     const frame = window.requestAnimationFrame(() => {
@@ -2585,7 +2585,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
       timeout = window.setTimeout(() => setLocatedBankId((id) => id === bank.id ? null : id), 2_200);
     });
     return () => { window.cancelAnimationFrame(frame); window.cancelAnimationFrame(scrollFrame); window.clearTimeout(timeout); };
-  }, [activeBankId, banks, libraryReady]);
+  }, [activeBankId, banks, displayGroups, libraryReady]);
 
   useEffect(() => {
     const updateLimit = () => setGroupVisibleLimit(window.matchMedia("(max-width: 700px)").matches ? 3 : window.matchMedia("(max-width: 1100px)").matches ? 4 : 6);
@@ -2597,7 +2597,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
   const groupedBanks = useMemo(() => {
     const groups = new Map<string, SavedQuestionBank[]>();
     for (const bank of filteredBanks) {
-      const key = bank.groupName || UNGROUPED_BANKS;
+      const key = displayGroups.get(bank.id) || UNGROUPED_BANKS;
       groups.set(key, [...(groups.get(key) ?? []), bank]);
     }
     const rank = new Map(groupOrder.map((name, index) => [name, index]));
@@ -2617,7 +2617,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
         return left === UNGROUPED_BANKS ? 1 : right === UNGROUPED_BANKS ? -1 : left.localeCompare(right, "zh-CN");
       })
       .map(([name, entries]) => ({ name, banks: sortEntries(entries) }));
-  }, [bankOrder, filteredBanks, groupOrder, sortMode]);
+  }, [bankOrder, displayGroups, filteredBanks, groupOrder, sortMode]);
   const featuredBanks = useMemo(
     () => {
       const rank = new Map(bankOrder.map((id, index) => [id, index]));
@@ -2631,7 +2631,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
   );
 
   function locateOriginalBank(bank: SavedQuestionBank) {
-    const groupName = bank.groupName || UNGROUPED_BANKS;
+    const groupName = displayGroups.get(bank.id) || UNGROUPED_BANKS;
     setExpandedGroups((names) => names.includes(groupName) ? names : [...names, groupName]);
     setLocatedBankId(bank.id);
     window.setTimeout(() => {
@@ -2641,12 +2641,13 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
   }
 
   function persistGroupOrder(next: string[]) {
-    setGroupOrder(next);
-    void saveQuestionBankGroupOrder(next);
+    const combined = [...groupOrder.filter(name => !availableGroupNames.includes(name)), ...next];
+    setGroupOrder(combined);
+    void saveQuestionBankGroupOrder(combined);
   }
 
   function persistBankOrder(next: string[]) {
-    const normalized = reconcileQuestionBankOrder(next, availableBankIds);
+    const normalized = [...bankOrder.filter(id => !availableBankIds.includes(id)), ...reconcileQuestionBankOrder(next, availableBankIds)];
     setBankOrder(normalized);
     void saveQuestionBankOrder(normalized);
   }
@@ -2743,12 +2744,12 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
         const completion = stats.percent;
         const completionLabel = completion.toFixed(2);
         const isActive = bank.id === activeBankId;
-        return <article className={`featured-bank-card ${isActive ? "active" : ""}`} key={`featured-${bank.id}`}><div className="featured-bank-card-head"><span><Star fill="currentColor" />精选</span><small>{bank.groupName || "未分组"}</small></div><h3><button className="featured-bank-title-link" onClick={() => locateOriginalBank(bank)} title={`定位到“${bank.groupName || UNGROUPED_BANKS}”中的原题库`}>{bank.name}<ChevronRight /></button></h3><p>{bank.questions.length} 道题 · 已完成 {completed} 道</p><div className="featured-bank-progress" aria-label={`精选试卷学习进度 ${completionLabel}%`}><i><b style={{ width: `${completion}%` }} /></i><strong>{completionLabel}%</strong></div><footer><button className="featured-bank-open" onClick={() => onSelect(bank.id)} disabled={isActive}>{isActive ? "正在使用" : "使用这份试卷"}</button><button className="featured-bank-remove" aria-label={`取消精选 ${bank.name}`} title="取消精选" onClick={() => void onToggleFeatured(bank.id, false)}><Star fill="currentColor" /></button></footer></article>;
+        return <article className={`featured-bank-card ${isActive ? "active" : ""}`} key={`featured-${bank.id}`}><div className="featured-bank-card-head"><span><Star fill="currentColor" />精选</span><small>{displayGroups.get(bank.id)}</small></div><h3><button className="featured-bank-title-link" onClick={() => locateOriginalBank(bank)} title={`定位到“${displayGroups.get(bank.id) || UNGROUPED_BANKS}”中的原题库`}>{bank.name}<ChevronRight /></button></h3><p>{bank.questions.length} 道题 · 已完成 {completed} 道</p><div className="featured-bank-progress" aria-label={`精选试卷学习进度 ${completionLabel}%`}><i><b style={{ width: `${completion}%` }} /></i><strong>{completionLabel}%</strong></div><footer><button className="featured-bank-open" onClick={() => onSelect(bank.id)} disabled={isActive}>{isActive ? "正在使用" : "使用这份试卷"}</button><button className="featured-bank-remove" aria-label={`取消精选 ${bank.name}`} title="取消精选" onClick={() => void onToggleFeatured(bank.id, false)}><Star fill="currentColor" /></button></footer></article>;
       })}</div> : <div className="featured-bank-empty"><Star /><div><strong>还没有精选试卷</strong></div></div>}</section><div className="bank-group-list">{groupedBanks.map((group, groupIndex) => {
         const groupExpanded = expandedGroups.includes(group.name);
         const visibleBanks = groupExpanded ? group.banks : group.banks.slice(0, groupVisibleLimit);
         const hiddenCount = group.banks.length - visibleBanks.length;
-        return <section className={`bank-group-section ${draggedGroup === group.name ? "dragging" : ""}`} key={group.name} draggable onDragStart={() => setDraggedGroup(group.name)} onDragEnd={() => setDraggedGroup(null)} onDragOver={(event) => event.preventDefault()} onDrop={() => dropGroup(group.name)}><header className="bank-group-heading"><div><GripVertical className="bank-group-grip" aria-hidden="true" /><Library size={18} /><span><strong>{group.name}</strong><small>{group.banks.length} 份{flashcards ? "闪卡" : "题库"} · {group.banks.reduce((sum, bank) => sum + bank.questions.length, 0)} 道题</small></span></div><div className="bank-group-order"><button type="button" aria-label={`编辑分组 ${group.name}`} onClick={() => { setGroupError("");setGroupEdit({previous:group.name,name:group.name,description:groupDescriptions[group.name]??""}); }}><Pencil size={16}/></button><span><button type="button" aria-label={`上移分组 ${group.name}`} title="上移分组" disabled={groupIndex === 0} onClick={() => moveGroup(group.name, -1)}><ArrowUp /></button><button type="button" aria-label={`下移分组 ${group.name}`} title="下移分组" disabled={groupIndex === groupedBanks.length - 1} onClick={() => moveGroup(group.name, 1)}><ArrowDown /></button></span></div></header>{groupDescriptions[group.name] && <p className="group-description">{groupDescriptions[group.name]}</p>}<div className="bank-card-grid">{visibleBanks.map((bank, bankIndex) => {
+        return <section className={`bank-group-section ${draggedGroup === group.name ? "dragging" : ""}`} key={group.name} draggable onDragStart={() => setDraggedGroup(group.name)} onDragEnd={() => setDraggedGroup(null)} onDragOver={(event) => event.preventDefault()} onDrop={() => dropGroup(group.name)}><header className="bank-group-heading"><div><GripVertical className="bank-group-grip" aria-hidden="true" /><Library size={18} /><span><strong>{group.name}</strong><small>{group.banks.length} 份{flashcards ? "闪卡" : "题库"} · {group.banks.reduce((sum, bank) => sum + bank.questions.length, 0)} 道题</small></span></div><div className="bank-group-order">{!(flashcards && group.banks.some(bank => flashcardSourceBankName(bank, sourceBankNames))) && <button type="button" aria-label={`编辑分组 ${group.name}`} onClick={() => { setGroupError("");setGroupEdit({previous:group.name,name:group.name,description:groupDescriptions[group.name]??""}); }}><Pencil size={16}/></button>}<span><button type="button" aria-label={`上移分组 ${group.name}`} title="上移分组" disabled={groupIndex === 0} onClick={() => moveGroup(group.name, -1)}><ArrowUp /></button><button type="button" aria-label={`下移分组 ${group.name}`} title="下移分组" disabled={groupIndex === groupedBanks.length - 1} onClick={() => moveGroup(group.name, 1)}><ArrowDown /></button></span></div></header>{groupDescriptions[group.name] && <p className="group-description">{groupDescriptions[group.name]}</p>}<div className="bank-card-grid">{visibleBanks.map((bank, bankIndex) => {
         const singleCount = bank.questions.filter((question) => !isXQuestion(question)).length;
         const multipleCount = bank.questions.length - singleCount;
         const isActive = bank.id === activeBankId;
@@ -2767,14 +2768,14 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, language, banks, a
           <header><span className="bank-card-icon"><Database /></span><div className="bank-card-head-actions">{pendingAnswerCount > 0 && <button type="button" className="bank-answer-badge" title={`${pendingAnswerCount} 题待答案，点击导入答案`} onClick={() => onImportAnswers(bank)}><CircleHelp size={13} />待答案</button>}{isActive && <em><Check size={13} />{flashcards ? "当前闪卡" : "当前题库"}</em>}{sortMode === "custom" && <span className="bank-item-order"><button type="button" aria-label={`上移题库 ${bank.name}`} title="上移题库" disabled={bankIndex === 0} onClick={() => moveBank(group.name, bank.id, -1)}><ArrowUp /></button><button type="button" aria-label={`下移题库 ${bank.name}`} title="下移题库" disabled={bankIndex === group.banks.length - 1} onClick={() => moveBank(group.name, bank.id, 1)}><ArrowDown /></button></span>}<button type="button" className={`bank-feature-toggle ${bank.featured ? "active" : ""}`} aria-label={`${bank.featured ? "取消精选" : "设为精选"} ${bank.name}`} aria-pressed={bank.featured} title={bank.featured ? "移出精选试卷" : "加入精选试卷"} onClick={() => void onToggleFeatured(bank.id, !bank.featured)}><Star fill={bank.featured ? "currentColor" : "none"} /></button></div></header>
           {isEditing ? <form className="bank-edit" onSubmit={(event) => { event.preventDefault(); void submitEdit(bank); }}>
             <label><span>{flashcards ? "闪卡名称" : "题库名称"}</span><input autoFocus value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={60} /></label>
-            <label><span>所属分组</span><input value={editGroupName} onChange={(event) => setEditGroupName(event.target.value)} maxLength={60} list="question-bank-groups" placeholder="例如：考研西综306；留空则不分组" /><datalist id="question-bank-groups">{groupedBanks.filter((item) => item.name !== "未分组题库").map((item) => <option key={item.name} value={item.name} />)}</datalist></label>
+            {!(flashcards && flashcardSourceBankName(bank, sourceBankNames)) && <label><span>所属分组</span><input value={editGroupName} onChange={(event) => setEditGroupName(event.target.value)} maxLength={60} list="question-bank-groups" placeholder="例如：考研西综306；留空则不分组" /><datalist id="question-bank-groups">{groupedBanks.filter((item) => item.name !== "未分组题库").map((item) => <option key={item.name} value={item.name} />)}</datalist></label>}
             <div className="bank-source-edit-grid"><label><span>题库来源</span><input value={editSourceTitle} onChange={(event) => setEditSourceTitle(event.target.value)} maxLength={160} placeholder="如：人民卫生出版社教材" /></label><label><span>版本</span><input value={editEdition} onChange={(event) => setEditEdition(event.target.value)} maxLength={80} placeholder="如：第 9 版" /></label></div>
             <label><span>作者 / 编者</span><input value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} maxLength={120} placeholder="按原资料如实填写" /></label>
             <label><span>版权与使用说明</span><textarea value={editCopyrightNotice} onChange={(event) => setEditCopyrightNotice(event.target.value)} maxLength={500} rows={3} placeholder="如：仅限个人学习；转载或分享须取得权利人许可。" /></label>
             <label><span>{flashcards ? "闪卡简介" : "题库简介"}</span><textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)} maxLength={4_000} rows={7} placeholder="可填写题库范围、章节目录、来源说明或适用考试；请勿录入患者及其他敏感信息。" /></label>
             <small>{editDescription.length} / 4000</small>
             <div><button type="submit" disabled={!editName.trim()}><Check size={15} />保存信息</button><button type="button" onClick={() => setEditingId(null)}><X size={15} />取消</button></div>
-          </form> : <><span className="bank-group-chip">{bank.groupName || "未分组"}</span><h3>{bank.name}</h3><p>{flashcards ? `${bank.questions.length} 张闪卡` : `${bank.questions.length} 道题 · 单选 ${singleCount} · 多选 ${multipleCount}`}</p>
+          </form> : <><span className="bank-group-chip">{displayGroups.get(bank.id)}</span><h3>{bank.name}</h3><p>{flashcards ? `${bank.questions.length} 张闪卡` : `${bank.questions.length} 道题 · 单选 ${singleCount} · 多选 ${multipleCount}`}</p>
             {(bank.sourceTitle || bank.edition || bank.author || bank.copyrightNotice) && <section className="bank-source-summary"><div><ShieldCheck size={14} /><strong>{[bank.sourceTitle, bank.edition].filter(Boolean).join(" · ") || "来源信息待补充"}</strong></div>{bank.author && <p>作者 / 编者：{bank.author}</p>}{bank.copyrightNotice && <p>版权说明：{bank.copyrightNotice}</p>}</section>}
             {bank.description && <section className={`bank-description ${descriptionExpanded ? "expanded" : ""}`}><div><span><FileText size={14} />{flashcards ? "闪卡简介" : "题库简介"}</span>{descriptionIsLong && <button type="button" aria-expanded={descriptionExpanded} onClick={() => toggleDescription(bank.id)}>{descriptionExpanded ? "收起" : "展开全文"}<ChevronRight size={14} /></button>}</div><p>{bank.description}</p></section>}
             <div className="bank-card-progress" aria-label={`已完成 ${completedCount} 道，共 ${stats.total} 道，进度 ${completionLabel}%`}><div><span>{singleOnly ? "非 X 型进度" : "学习进度"} · {completedCount}/{stats.total}</span><b>{completionLabel}%</b></div><i><b style={{ width: `${completion}%` }} /></i></div>
@@ -3977,6 +3978,25 @@ function NotesPage({ language, killedQuestions, archives, onDeleteArchive, banks
       return terms.every((term) => searchable.includes(term));
     });
   }, [activeTags, allEntries, matchAllTags, query]);
+  const visibleBankNotes = useMemo(() => groupBankNotes(entries), [entries]);
+  const allBankNotes = useMemo(() => {
+    const excluded = new Set(killedQuestions);
+    return new Map(groupBankNotes(allEntries.filter(entry => !excluded.has(entry.question.id))).map(group => [group.bank.id, group.entries]));
+  }, [allEntries, killedQuestions]);
+  const exportBankNotes = (bank: SavedQuestionBank) => {
+    const saved = allBankNotes.get(bank.id);
+    if (!saved?.length) return;
+    try {
+      downloadBankNoteArchive({
+        name: bank.name,
+        questions: saved.map(entry => entry.question),
+        notes: Object.fromEntries(saved.map(entry => [entry.question.id, entry.markdown])),
+      });
+      setExportMessage(`已开始下载「${bank.name}」的 ${saved.length} 条笔记（HTML）`);
+    } catch (caught) {
+      setExportMessage(caught instanceof Error ? caught.message : "暂时无法导出笔记");
+    }
+  };
   const allQuestions = useMemo(() => banks.flatMap((bank) => bank.questions), [banks]);
   const exportSections = useMemo(() => collectNoteExportSections(allQuestions, progress, favorites, notes, favoriteStars, killedQuestions), [favoriteStars, allQuestions, favorites, notes, progress, killedQuestions]);
   const exportCount = exportSections.reduce((sum, section) => sum + section.questions.length, 0);
@@ -4027,7 +4047,21 @@ function NotesPage({ language, killedQuestions, archives, onDeleteArchive, banks
     <section className="notes-dashboard" aria-label="笔记概览"><article><NotebookPen /><div><strong>{allEntries.length}</strong><span>笔记</span></div></article><article><Link2 /><div><strong>{tagCounts.length}</strong><span>标签</span></div></article><article><AlertCircle /><div><strong>{wrongNotes}</strong><span>错题笔记</span></div></article><article><Star /><div><strong>{featuredNotes}</strong><span>精选笔记</span></div></article></section>
     <div className="notes-page-workspace">
       <aside className="notes-tag-library"><div className="notes-tag-library-heading"><div><span>标签组合</span><strong>{activeTags.length ? `已选 ${activeTags.length} 个` : "全部标签"}</strong></div>{activeTags.length > 0 && <button onClick={() => setActiveTags([])}>清空</button>}</div><label><Search size={14} /><input value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} placeholder={`查找 ${tagCounts.length} 个标签`} /></label>{activeTags.length > 1 && <div className="notes-tag-logic"><button className={matchAllTags ? "active" : ""} onClick={() => setMatchAllTags(true)}>同时包含</button><button className={!matchAllTags ? "active" : ""} onClick={() => setMatchAllTags(false)}>任一标签</button></div>}<button className="notes-tag-add" type="button" onClick={()=>openTagAction("add")}><Plus size={15}/>添加标签</button><div className="notes-tag-cloud">{visibleTags.map(([tag, count]) => <div className="notes-tag-row" key={tag}><button type="button" className={activeTags.includes(tag) ? "active" : ""} onClick={() => toggleTag(tag)}><span>#{tag}</span><em>{count}</em></button><button type="button" aria-label={"改名标签 "+tag} title="改名" onClick={()=>openTagAction("rename",tag)}><Pencil size={14}/></button><button type="button" aria-label={"删除标签 "+tag} title="删除标签，保留笔记" onClick={()=>openTagAction("delete",tag)}><Trash2 size={14}/></button></div>)}{!visibleTags.length&&<p className="notes-tag-empty">{tagCounts.length ? "没有匹配的标签" : "添加标签，方便整理笔记 🏷️"}</p>}</div></aside>
-      <main className="notes-library-main"><label className="notes-page-search"><Search size={19} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题库、题目、笔记正文、来源或标签" /><kbd>{entries.length}</kbd></label>{activeTags.length > 0 && <div className="notes-active-tags"><span>{matchAllTags ? "同时包含" : "包含任一"}</span>{activeTags.map((tag) => <button key={tag} onClick={() => toggleTag(tag)}>#{tag}<X size={12} /></button>)}</div>}<div className="notes-batch-tools"><button onClick={() => setPicked(entries.map(e => e.question.id))}>选择当前结果</button><button onClick={() => setPicked([])}>清空选择</button><input aria-label="笔记分组名称" placeholder="分组名称（标签）" value={groupDraft} onChange={e => setGroupDraft(e.target.value)} /><button disabled={!picked.length || !groupDraft.trim()} onClick={() => { try { onGroupNotes(picked, groupDraft); setPicked([]); setGroupDraft(""); } catch(e) { setExportMessage(e instanceof Error ? e.message : "分组失败"); } }}>归入分组 {picked.length}</button><button disabled={!entries.length} onClick={() => { const groups = collectNoteExportSections(entries.map(e => e.question), progress, favorites, notes, favoriteStars, killedQuestions); if (groups.length) printNotePdf("当前笔记分组", groups, notes, killedQuestions); }}>导出当前分组</button></div><div className="notes-card-grid">{entries.length ? entries.map(({ bank, question, markdown, tags }) => <article className="notes-library-card" key={`${bank.id}-${question.id}`}><header><input type="checkbox" aria-label={`选择笔记 ${question.sourceNumber}`} checked={picked.includes(question.id)} onChange={e => setPicked(ids => e.target.checked ? [...ids, question.id] : ids.filter(id => id !== question.id))} /><span>{question.medicalQuestionType || (question.multiple ? "多选" : "单选")}</span><small>{bank.name} · 原题号 {question.sourceNumber}</small></header><button className="notes-card-open" onClick={() => void onOpen(bank, question.id)}><strong>{question.stem || `原题号 ${question.sourceNumber}`}</strong><p>{markdownSummary(markdown)}</p></button><footer aria-label="笔记标签">{tags.length === 0 && <span className="notes-card-tags-empty">未添加标签</span>}{tags.map((tag) => <button key={tag} className={activeTags.includes(tag) ? "active" : ""} onClick={() => toggleTag(tag)}>#{tag}</button>)}</footer></article>) : <div className="notes-page-empty"><NotebookPen /><h3>{allEntries.length ? "没有匹配的笔记" : "这里还没有笔记"}</h3><p>{allEntries.length ? "减少关键词或取消一个叠加标签，再试一次。" : "答题时记录判断依据、添加标签，或把 AI 解析写入笔记后会自动汇总到这里。"}</p></div>}</div></main>
+      <main className="notes-library-main"><label className="notes-page-search"><Search size={19} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题库、题目、笔记正文、来源或标签" /><kbd>{entries.length}</kbd></label>{activeTags.length > 0 && <div className="notes-active-tags"><span>{matchAllTags ? "同时包含" : "包含任一"}</span>{activeTags.map((tag) => <button key={tag} onClick={() => toggleTag(tag)}>#{tag}<X size={12} /></button>)}</div>}<div className="notes-batch-tools"><button onClick={() => setPicked(entries.map(e => e.question.id))}>选择当前结果</button><button onClick={() => setPicked([])}>清空选择</button><input aria-label="笔记分组名称" placeholder="分组名称（标签）" value={groupDraft} onChange={e => setGroupDraft(e.target.value)} /><button disabled={!picked.length || !groupDraft.trim()} onClick={() => { try { onGroupNotes(picked, groupDraft); setPicked([]); setGroupDraft(""); } catch(e) { setExportMessage(e instanceof Error ? e.message : "分组失败"); } }}>归入分组 {picked.length}</button><button disabled={!entries.length} onClick={() => { const groups = collectNoteExportSections(entries.map(e => e.question), progress, favorites, notes, favoriteStars, killedQuestions); if (groups.length) printNotePdf("当前笔记分组", groups, notes, killedQuestions); }}>导出当前分组</button></div>
+        <div className="notes-bank-list">{visibleBankNotes.map(({ bank, entries: bankEntries }) => <section className="notes-bank-group" key={bank.id}>
+          <button type="button" className="notes-bank-download" title="下载本库笔记（离线 HTML，不含已斩题）"
+            disabled={!allBankNotes.has(bank.id)} aria-label={`导出 ${bank.name} 的笔记`} onClick={() => exportBankNotes(bank)}><Download size={16} />导出本库</button>
+          <details open={visibleBankNotes.length === 1 || Boolean(query.trim() || activeTags.length)}>
+            <summary><Library size={18} /><strong>{bank.name}</strong><span>{bankEntries.length} 条</span><ChevronDown size={16} /></summary>
+            <div className="notes-card-grid">{bankEntries.map(({ question, markdown, tags }) => <article className="notes-library-card" key={question.id}>
+              <header><input type="checkbox" aria-label={`选择笔记 ${question.sourceNumber}`} checked={picked.includes(question.id)} onChange={e => setPicked(ids => e.target.checked ? [...ids, question.id] : ids.filter(id => id !== question.id))} /><span>{question.medicalQuestionType || (question.multiple ? "多选" : "单选")}</span><small>{question.category} · {question.sourceNumber}</small></header>
+              <button className="notes-card-open" onClick={() => void onOpen(bank, question.id)}><strong>{question.stem || `原题号 ${question.sourceNumber}`}</strong><p>{markdownSummary(markdown)}</p></button>
+              <footer aria-label="笔记标签">{tags.length === 0 && <span className="notes-card-tags-empty">未添加标签</span>}{tags.map((tag) => <button key={tag} className={activeTags.includes(tag) ? "active" : ""} onClick={() => toggleTag(tag)}>#{tag}</button>)}</footer>
+            </article>)}</div>
+          </details>
+        </section>)}
+        {!entries.length && <div className="notes-page-empty"><NotebookPen /><h3>{allEntries.length ? "没有匹配的笔记" : "这里还没有笔记"}</h3></div>}</div>
+      </main>
     </div>
     {tagAction && <div className="modal-layer" onClick={() => setTagAction(null)}><section className="note-tag-dialog" role="dialog" aria-modal="true" aria-labelledby="note-tag-dialog-title" onClick={event => event.stopPropagation()}><header><h2 id="note-tag-dialog-title">{tagAction.action === "add" ? "🏷️ 添加标签" : tagAction.action === "rename" ? "✏️ 标签改名" : "🗑️ 删除标签"}</h2><button className="icon-button" aria-label="关闭标签编辑" onClick={() => setTagAction(null)}><X /></button></header>{tagAction.action === "delete" ? <p>删除 #{tagAction.tag}，仅移除笔记中的这个标签，正文和图片都会保留。此修改会参与多端同步。</p> : <label>标签名称<input autoFocus aria-label="标签名称" value={tagName} maxLength={24} onChange={event => setTagName(event.target.value)} onKeyDown={event => { if (event.key === "Enter") submitTagAction(); }} placeholder="例如：传染病、易错点" /><small>支持中文、英文、数字、_ 和 -；改名会更新所有相关笔记。</small></label>}{tagError && <p role="alert" className="note-tag-error">{tagError}</p>}<footer><button className="secondary-action" onClick={() => setTagAction(null)}>取消</button><button className="primary-action" onClick={submitTagAction}>{tagAction.action === "delete" ? "确认移除标签" : "保存标签"}</button></footer></section></div>}
   </div>;

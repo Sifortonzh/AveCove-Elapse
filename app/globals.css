@@ -779,6 +779,18 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 
 /* v2.3.9.5: equal note-card slots across tags without modifying note data. */
 .notes-library-card{height:14rem;display:flex;flex-direction:column;overflow:hidden}
+.notes-bank-list{display:grid;gap:12px;margin-top:16px}
+.notes-bank-group{position:relative;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.notes-bank-group summary{display:flex;align-items:center;gap:9px;min-height:54px;padding:10px 125px 10px 14px;cursor:pointer;list-style:none}
+.notes-bank-group summary::-webkit-details-marker{display:none}
+.notes-bank-group summary strong{overflow-wrap:anywhere}
+.notes-bank-group summary span{color:var(--muted);white-space:nowrap}
+.notes-bank-group summary svg{flex-shrink:0;color:var(--muted)}
+.notes-bank-group details[open] summary svg:last-child{transform:rotate(180deg)}
+.notes-bank-group .notes-card-grid{margin:0;padding:0 12px 12px}
+.notes-bank-download{position:absolute;right:10px;top:8px;display:flex;align-items:center;gap:5px;min-height:38px;padding:6px 10px;cursor:pointer;border:1px solid var(--line);border-radius:10px;color:var(--tea);background:var(--surface-2);white-space:nowrap}
+.notes-bank-download:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:420px){.notes-bank-group summary{padding-right:108px;gap:6px}.notes-bank-download{right:7px;padding-inline:7px}}
 .notes-library-card>header{height:1.5rem;flex-shrink:0;min-width:0}
 .notes-library-card>header>span{flex-shrink:0}
 .notes-card-open{flex:1;min-height:0;display:flex;flex-direction:column}
