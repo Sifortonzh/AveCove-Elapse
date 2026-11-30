@@ -54,7 +54,7 @@ import {
 } from "./lib/medical-ai-import";
 import { pavilionSubject, suggestQuestionBankGroup } from "./lib/bank-grouping";
 import { latestPavilionEntry, newerPavilionEntry, normalizePavilionRevision, preservePavilionRecordIds } from "./lib/pavilion-revision";
-import { getSearchTerms, compileSearchRegex, searchQuestionBanks, type QuestionSearchScope } from "./lib/question-search";
+import { getSearchTerms, compileSearchRegex, searchQuestionBanks, selectQuestionSearchBanks, type QuestionSearchBankScope, type QuestionSearchScope } from "./lib/question-search";
 import { compactQuestionNumbers } from "./lib/question-number";
 import { filterPracticeQuestionTypes, isXQuestion, practiceStats, newerPreferences } from "./lib/practice-stats";
 import { completedPracticeQuestions, sampleExamByChapter } from "./lib/exam-sampling";
@@ -2184,6 +2184,18 @@ export default function HomePage() {
     const latest = normalizeLearningRecords(latestRecordsRef.current);const enabled=!latest.favorites.includes(id);
     persistLearningRecords({...latest,favorites:enabled?[...latest.favorites,id]:latest.favorites.filter(x=>x!==id),ledger:stampLearningRecord(latest.ledger,id,{favorite:enabled,favoriteStars:enabled?1:0})});
   };
+  const flashSlash = (ids: string[], slashed: boolean) => {
+    if (!flashDeck) return;
+    const allowedIds = new Set(flashDeck.questions.map(card => card.id));
+    const valid = new Set(ids.filter(id => allowedIds.has(id)));
+    if (!valid.size) return;
+    const latest = normalizeLearningRecords(latestRecordsRef.current);
+    const killed = slashed ? [...new Set([...latest.killed, ...valid])] : latest.killed.filter(id => !valid.has(id));
+    const updatedAt = Date.now();
+    let ledger = latest.ledger;
+    for (const id of valid) ledger = stampLearningRecord(ledger, id, { killed: slashed }, updatedAt);
+    persistLearningRecords({ ...latest, killed, ledger });
+  };
   const addFlashcard = async (question:QuizQuestion, content?:string) => {
     try {
       const card = questionFlashcard(question, content);
@@ -2202,7 +2214,7 @@ export default function HomePage() {
 
   return (
     <main lang={language} className={`product ${resolvedDark ? "dark" : ""}`}>
-      {view === "flashcards" && flashDeck ? <FlashcardStudy defaultQuick={settings.confirmOnOptionClick} key={flashDeck.id} bank={flashDeck} notes={notes} favorites={favorites} accountId={account?.id} onNote={flashNote} onStar={flashStar} onSave={saveFlashDeck} onBack={() => setFlashcardId(null)} renderMarkdown={value => <MarkdownNotePreview value={value} />} /> : view === "leaderboard" ? <StudyLeaderboard language={language} loggedIn={Boolean(account)} onBack={() => setView("home")} onAccount={() => setShowAccount(true)} /> : view === "profile" ? <StudyProfile language={language} nickname={nickname} account={account} activity={activity} progress={progress} ledger={recordLedger} onBack={() => setView("home")} onAccount={() => setShowAccount(true)} /> : view === "home" ? (
+      {view === "flashcards" && flashDeck ? <FlashcardStudy defaultQuick={settings.confirmOnOptionClick} key={flashDeck.id} bank={flashDeck} notes={notes} favorites={favorites} slashedIds={killedIds} onSlash={flashSlash} accountId={account?.id} onNote={flashNote} onStar={flashStar} onSave={saveFlashDeck} onBack={() => setFlashcardId(null)} renderMarkdown={value => <MarkdownNotePreview value={value} />} /> : view === "leaderboard" ? <StudyLeaderboard language={language} loggedIn={Boolean(account)} onBack={() => setView("home")} onAccount={() => setShowAccount(true)} /> : view === "profile" ? <StudyProfile language={language} nickname={nickname} account={account} activity={activity} progress={progress} ledger={recordLedger} onBack={() => setView("home")} onAccount={() => setShowAccount(true)} /> : view === "home" ? (
         <HomeView
           bankName={bankName}
           questions={questions.length}
@@ -3920,13 +3932,14 @@ function AccountModal({ account, syncStatus, syncFiles, syncing, nickname: initi
 function SearchModal({ banks, returnToQuiz = false, onOpen, onClose }: { banks: SavedQuestionBank[]; returnToQuiz?: boolean; onOpen: (bank: SavedQuestionBank, id: string) => Promise<void> | void; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<QuestionSearchScope>("all");
+  const [bankScope, setBankScope] = useState<QuestionSearchBankScope>(returnToQuiz ? "current" : "all");
   const [regex, setRegex] = useState(false);
   const search = useMemo(() => {
-    try { if (regex && query.trim()) compileSearchRegex(query); return { results: query.trim() ? searchQuestionBanks(banks, query, 60, scope, regex) : [], error: "" }; }
+    try { if (regex && query.trim()) compileSearchRegex(query); return { results: query.trim() ? searchQuestionBanks(selectQuestionSearchBanks(banks, bankScope), query, 60, scope, regex) : [], error: "" }; }
     catch (error) { return { results: [], error: error instanceof Error ? error.message : "正则无效" }; }
-  }, [banks, query, scope, regex]);
+  }, [banks, bankScope, query, scope, regex]);
   const { results } = search;
-  return <div className="modal-layer" onMouseDown={onClose}><section className="search-modal" onMouseDown={(event) => event.stopPropagation()}><header><div><h2>搜索全部题库</h2></div><button onClick={onClose} aria-label={returnToQuiz ? "关闭搜索并返回当前题目" : "关闭搜索"}><X /></button></header>{returnToQuiz && <button className="search-return-strip" onClick={onClose}><ChevronLeft size={16} /><strong>返回练习</strong></button>}<label className="search-field"><Search size={18} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="题干或选项关键词" /><kbd>{results.length}</kbd></label><label className="search-field"><span>检索范围</span><select aria-label="检索范围" value={scope} onChange={event => setScope(event.target.value as QuestionSearchScope)}><option value="all">全部内容</option><option value="stem">只搜题干</option><option value="options">只搜选项</option></select></label><label className="search-field"><input type="checkbox" checked={regex} onChange={event => setRegex(event.target.checked)} />正则 .* </label>{search.error && <p role="alert">{search.error}</p>}<div className="search-results">{query.trim() ? results.length ? results.map(({ bank, question, matchedFields, matchedOption }) => <button key={`${bank.id}-${question.id}`} onClick={() => void onOpen(bank, question.id)}><span>{question.multiple ? "多选" : "单选"}</span><div><strong><HighlightMatches text={question.stem} query={query} /></strong><small className="search-result-location"><Database size={13} />题库：<b><HighlightMatches text={bank.name} query={query} /></b> · {question.category} · 原题号 {question.sourceNumber}</small>{matchedOption && <p className="search-match-snippet">命中选项：<HighlightMatches text={matchedOption} query={query} /></p>}<em className="search-match-fields">命中 {matchedFields.join("、")}</em></div><ChevronRight size={17} /></button>) : <div className="search-empty"><CircleHelp /><p>没有匹配题目</p></div> : null}</div></section></div>;
+  return <div className="modal-layer" onMouseDown={onClose}><section className="search-modal" onMouseDown={(event) => event.stopPropagation()}><header><div><h2>搜索题目</h2></div><button onClick={onClose} aria-label={returnToQuiz ? "关闭搜索并返回当前题目" : "关闭搜索"}><X /></button></header>{returnToQuiz && <button className="search-return-strip" onClick={onClose}><ChevronLeft size={16} /><strong>返回练习</strong></button>}<div className="search-bank-scope" role="group" aria-label="题库范围"><button type="button" aria-pressed={bankScope === "current"} onClick={() => setBankScope("current")}>本题库</button><button type="button" aria-pressed={bankScope === "all"} onClick={() => setBankScope("all")}>全部题库</button>{bankScope === "current" && <span title={banks[0]?.name}>{banks[0]?.name}</span>}</div><label className="search-field"><Search size={18} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="题干或选项关键词" /><kbd>{results.length}</kbd></label><label className="search-field"><span>检索范围</span><select aria-label="检索范围" value={scope} onChange={event => setScope(event.target.value as QuestionSearchScope)}><option value="all">全部内容</option><option value="stem">只搜题干</option><option value="options">只搜选项</option></select></label><label className="search-field"><input type="checkbox" checked={regex} onChange={event => setRegex(event.target.checked)} />正则 .* </label>{search.error && <p role="alert">{search.error}</p>}<div className="search-results">{query.trim() ? results.length ? results.map(({ bank, question, matchedFields, matchedOption }) => <button key={`${bank.id}-${question.id}`} onClick={() => void onOpen(bank, question.id)}><span>{question.multiple ? "多选" : "单选"}</span><div><strong><HighlightMatches text={question.stem} query={query} /></strong><small className="search-result-location"><Database size={13} />题库：<b><HighlightMatches text={bank.name} query={query} /></b> · {question.category} · 原题号 {question.sourceNumber}</small>{matchedOption && <p className="search-match-snippet">命中选项：<HighlightMatches text={matchedOption} query={query} /></p>}<em className="search-match-fields">命中 {matchedFields.join("、")}</em></div><ChevronRight size={17} /></button>) : <div className="search-empty"><CircleHelp /><p>没有匹配题目</p></div> : null}</div></section></div>;
 }
 
 function NotesPage({ language, killedQuestions, archives, onDeleteArchive, banks, progress, favorites, favoriteStars, notes, tagCatalog, onGroupNotes, onManageTag, onOpen, onBack }: {

@@ -5,6 +5,7 @@ import { Bell, X } from "lucide-react";
 import { type UiLanguage, uiText } from "../lib/ui-preferences";
 
 const updates = [
+  { version: "v2.7.5", at: "2026-11-30T23:15:00+08:00", detail: "学习笔记导出支持章节大纲和闪卡填空版；闪卡可斩可恢复；查题默认搜本库。" },
   { version: "v2.7.4", at: "2026-11-22T12:45:00+08:00", detail: "闪卡按来源题库分组；笔记整库导出；笔记及批注图片可放大查看。" },
   { version: "v2.7.3.1", at: "2026-11-21T12:45:00+08:00", detail: "闪卡知识树移到笔记下方并改为连线流程图；精简增删改查斩弹窗。" },
   { version: "v2.7.3", at: "2026-11-20T22:30:00+08:00", detail: "藏经阁新版提醒、章节题目重排、闪卡 AI 知识树、练习控件精简。" },

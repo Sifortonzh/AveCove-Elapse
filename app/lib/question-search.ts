@@ -15,6 +15,12 @@ function normalize(value: string, joinChinese = false) {
 }
 
 export type QuestionSearchScope = "all" | "stem" | "options";
+export type QuestionSearchBankScope = "current" | "all";
+
+// The active bank is deliberately first, including the built-in demo.
+export function selectQuestionSearchBanks<Bank>(banks: Bank[], scope: QuestionSearchBankScope) {
+  return scope === "current" ? banks.slice(0, 1) : banks;
+}
 
 export function compileSearchRegex(query: string) {
   if (query.length > 300) throw new Error("正则最多 300 个字符。");

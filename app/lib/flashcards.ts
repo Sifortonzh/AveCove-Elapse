@@ -17,6 +17,13 @@ export function flashcardSourceBankName(deck: { id: string; name: string; source
 export function sourceFlashcardDeckId(bankId: string | null) {
   return `${SOURCE_DECK_PREFIX}${bankId ?? "demo"}`;
 }
+
+export function partitionFlashcardReview<T extends { id: string }>(deck: readonly T[], slashedIds: ReadonlySet<string>) {
+  const cards: T[] = [];
+  const slashed: T[] = [];
+  for (const card of deck) (slashedIds.has(card.id) ? slashed : cards).push(card);
+  return { cards, slashed };
+}
 export const FLASHCARD_PROMPT = '请将资料整理为红豆闪卡 JSON。只输出 JSON，不猜测缺失信息。格式：{"format":"hongdou-flashcards","version":1,"bank":{"name":"名称","groupName":"科目","description":"说明","cards":[{"id":"1","front":"问题或概念","back":"答案，支持 Markdown 表格","category":"章节"}]}}。每张卡正反面必须非空，保持原章节顺序。不要包含个人隐私或未获授权内容。';
 export const FLASHCARD_LEARNING_PROMPT = `${FLASHCARD_PROMPT} 制卡规则：先理解后拆分；每张卡只考一个可独立回忆的要点，问题明确、保留必要上下文；长列表拆成多卡；答案简洁，解释和来源放反面，禁止在正面泄露答案；医学剂量、单位及结论严格保留原文，不擅自推断。id 必须唯一。`;
 export const FLASHCARD_EXAMPLE = { format: "hongdou-flashcards", version: 1, bank: { name: "闪卡示例", groupName: "学习方法", cards: [{ id: "recall-1", front: "主动回忆的关键步骤是什么？", back: "先尝试回忆，再揭示答案并核对。", category: "主动回忆" }] } };

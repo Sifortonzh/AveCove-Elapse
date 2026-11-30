@@ -780,6 +780,10 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 /* v2.3.9.5: equal note-card slots across tags without modifying note data. */
 .notes-library-card{height:14rem;display:flex;flex-direction:column;overflow:hidden}
 .notes-bank-list{display:grid;gap:12px;margin-top:16px}
+.search-bank-scope{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.search-bank-scope button{padding:8px 12px;min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);cursor:pointer}
+.search-bank-scope button[aria-pressed="true"]{background:var(--bean-soft);color:var(--bean);border-color:currentColor;font-weight:700}
+.search-bank-scope span{min-width:0;flex:1 1 110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 .notes-bank-group{position:relative;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
 .notes-bank-group summary{display:flex;align-items:center;gap:9px;min-height:54px;padding:10px 125px 10px 14px;cursor:pointer;list-style:none}
 .notes-bank-group summary::-webkit-details-marker{display:none}

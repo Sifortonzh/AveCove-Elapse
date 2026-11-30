@@ -74,10 +74,13 @@ test("flashcard knowledge outline nests Markdown and limits context to relevant 
 
 test("regex search finds raw stems and options and rejects unsafe or malformed patterns", async () => {
   const source = ts.transpileModule(await text("app/lib/question-search.ts"), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const {searchQuestionBanks,compileSearchRegex} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  const {searchQuestionBanks,compileSearchRegex,selectQuestionSearchBanks} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
   const bank = {name:"bank",groupName:"group",questions:[{id:"a",category:"chapter",sourceNumber:"1",stem:"Hepatitis A",options:[{label:"A",text:"RNA"}]}]};
   assert.equal(searchQuestionBanks([bank],"hepatitis [AB]",60,"stem",true).length,1);
   assert.equal(searchQuestionBanks([bank],"^RNA$",60,"options",true)[0].matchedOption,"A. RNA");
+  const other = {...bank, name:"other", questions:[{...bank.questions[0], id:"b"}]};
+  assert.equal(searchQuestionBanks(selectQuestionSearchBanks([bank,other],"current"),"RNA").length,1);
+  assert.equal(searchQuestionBanks(selectQuestionSearchBanks([bank,other],"all"),"RNA").length,2);
   assert.throws(()=>compileSearchRegex("["));
   assert.throws(()=>compileSearchRegex("(a+)+$"));
   assert.throws(()=>compileSearchRegex("a*a*a*"));
@@ -85,7 +88,7 @@ test("regex search finds raw stems and options and rejects unsafe or malformed p
 
 test("flashcards validate source answers and preserve chapters without changing scoring", async () => {
   const output=ts.transpileModule(await text("app/lib/flashcards.ts"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
-  const {parseFlashcards,questionFlashcard,isFlashcardBank,flashcardSourceBankName,sourceFlashcardDeckId}=await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const {parseFlashcards,questionFlashcard,isFlashcardBank,flashcardSourceBankName,sourceFlashcardDeckId,partitionFlashcardReview}=await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
   const input={format:"hongdou-flashcards",version:1,bank:{name:"测试",cards:[{front:"正面",back:"反面",category:"章节"}]}};
   const before=structuredClone(input);const bank=parseFlashcards(input);
   assert.ok(isFlashcardBank(bank));assert.equal(bank.questions[0].category,"章节");assert.equal(bank.questions[0].flashcardAnswer,"反面");assert.deepEqual(input,before);
@@ -95,6 +98,9 @@ test("flashcards validate source answers and preserve chapters without changing 
   assert.equal(flashcardSourceBankName({...legacy,id:sourceFlashcardDeckId("b")},sourceNames), "眼科军医");
   assert.equal(flashcardSourceBankName(legacy,new Map()), "旧名");
   assert.equal(flashcardSourceBankName({...legacy,id:"imported"},sourceNames), undefined);
+  const cards = ["a","b","c"].map(id=>({id}));
+  assert.deepEqual(partitionFlashcardReview(cards,new Set(["b","outside"])),{cards:[cards[0],cards[2]],slashed:[cards[1]]});
+  assert.deepEqual(partitionFlashcardReview(cards,new Set()).cards,cards);
   assert.throws(()=>parseFlashcards({...input,version:2}));assert.throws(()=>parseFlashcards({...input,bank:{cards:[{front:"题目",back:""}]}}));
   const q={id:"one",stem:"小题",sharedStem:"病例",category:"章节",options:[{label:"A",text:"正确"},{label:"B",text:"错误"}],answer:["A"],multiple:false};
   const card=questionFlashcard(q);assert.equal(card.stem,"病例\n小题");assert.match(card.flashcardAnswer,/正确/);assert.doesNotMatch(card.flashcardAnswer,/错误/);
@@ -409,6 +415,19 @@ test("killed questions never enter printed notes or archive payloads", async () 
   assert.deepEqual(snapshot.questions.map(q => q.id), ["keep"]);
   assert.deepEqual(snapshot.notes, {keep:"保留笔记"});
   assert.deepEqual({rows,notes},before);
+});
+
+test("notes outline anchors and flashcard answer blocks preserve safe, isolated content", async () => {
+  const { buildNotePdfHtml } = await loadNotePdfExport();
+  const card = {id:"flash",sourceNumber:"1",category:"第一章 <例>",stem:"**正面**",flashcardAnswer:"**反面**",options:[],answer:["A"],multiple:false};
+  const sections = [{title:"闪卡",questions:[card,{...card,id:"cut",category:"不可见章节"}]}];
+  const html = buildNotePdfHtml("Deck",sections,{flash:"> 选项 A 批注：保留这条"},["cut"]);
+  assert.match(html, /学习大纲/);
+  assert.match(html, /href="#notes-1-1">第一章 &lt;例&gt;/);
+  assert.match(html, /id="notes-1-1">第一章 &lt;例&gt;/);
+  assert.match(html, /class="cloze-front".*正面.*class="cloze-blank".*class="cloze-answer".*反面/);
+  assert.match(html, /保留这条/);
+  assert.doesNotMatch(html, /不可见章节/);
 });
 
 test("bank notes are grouped by stable bank ID and export their own images and detached notes", async () => {
@@ -1363,7 +1382,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.4");
+  assert.equal(JSON.parse(manifest).version, "2.7.5");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2117,7 +2136,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.4");
+  assert.equal(JSON.parse(packageJson).version, "2.7.5");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2615,7 +2634,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.4");
+  assert.equal(JSON.parse(manifest).version, "2.7.5");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2676,7 +2695,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.4");
+  assert.equal(JSON.parse(manifest).version, "2.7.5");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2694,7 +2713,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.4");
+  assert.equal(JSON.parse(manifest).version, "2.7.5");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2714,7 +2733,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.4");
+  assert.equal(JSON.parse(manifest).version, "2.7.5");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);
