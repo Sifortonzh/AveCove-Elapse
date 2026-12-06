@@ -8,13 +8,23 @@ export function isXQuestion(question: QuizQuestion): boolean {
     || question.answer.length > 1;
 }
 
-export function filterPracticeQuestionTypes(questions: QuizQuestion[], nonXOnly: boolean) {
-  return nonXOnly ? questions.filter(question => !isXQuestion(question)) : questions;
+export type QuestionTypeScope = "single" | "cases" | "all";
+
+export function isCaseQuestion(question: QuizQuestion): boolean {
+  if (isXQuestion(question)) return false;
+  const type = question.medicalQuestionType ?? (question.questionType === "B" ? "B1" : question.questionType === "C" ? "C" : "A1");
+  return type === "A2" || type === "A3" || type === "A4" || type === "B1" || type === "C";
 }
 
-export function practiceStats(questions: QuizQuestion[], progress: Record<string, "correct" | "wrong">, singleOnly = false, killed: readonly string[] = []) {
+export function filterPracticeQuestionTypes(questions: QuizQuestion[], scope: QuestionTypeScope | boolean) {
+  if (scope === "cases") return questions.filter(isCaseQuestion);
+  if (scope === "single" || scope === true) return questions.filter(question => !isXQuestion(question));
+  return questions;
+}
+
+export function practiceStats(questions: QuizQuestion[], progress: Record<string, "correct" | "wrong">, scope: QuestionTypeScope | boolean = "all", killed: readonly string[] = []) {
   const excluded = new Set(killed);
-  const available = filterPracticeQuestionTypes(questions, singleOnly);
+  const available = filterPracticeQuestionTypes(questions, scope);
   const answered = available.filter((q) => excluded.has(q.id) || Boolean(progress[q.id])).length;
   const graded = available.filter((q) => !excluded.has(q.id) && Boolean(progress[q.id]));
   const correct = graded.filter((q) => progress[q.id] === "correct").length;

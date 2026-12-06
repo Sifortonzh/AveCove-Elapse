@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="Version 2.7.5" src="https://img.shields.io/badge/version-2.7.5-b43d35" />
+    <img alt="Version 2.7.6" src="https://img.shields.io/badge/version-2.7.6-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,6 +27,8 @@
 </p>
 
 > [!IMPORTANT]
+> **v2.7.6:** Mock exams can advance immediately after a single-choice answer with one-tap confirmation enabled. Stars take priority within each chapter quota; results still wait for submission. The new case-only filter excludes A1 and X.
+>
 > **v2.7.5:** Notes exports include a linked chapter outline; flashcard study sheets separate recall blanks from the answers. Slashed flashcards stay out of review until restored. In-practice search starts in the current bank and can expand to the full library.
 >
 > **v2.7.3:** Pavilion revision reminders and record-preserving updates, chapter moves that reorder sequential practice, a Markdown knowledge tree anchored to a flashcard, and simpler practice controls.
@@ -67,7 +69,7 @@ Study time is collected only while the medical practice screen is visible and fo
 
 Visit the [Elapse introduction](https://avecove.com/projects/elapse/) and the separate [release history](https://avecove.com/updates/elapse/).
 
-Exam quotas use largest-remainder rounding on confirmed ordinary-practice questions after practice filters, excluding skipped questions. Unconfirmed selections and pending-answer drafts are not eligible; an empty pool prompts you to practice first. Fewer than 100 eligible questions means all are used. Ratings are uploader self-assessments, not community averages. [DeepSeek's official release notes](https://api-docs.deepseek.com/updates/) confirm that `deepseek-flash` follows the latest V4.1 Flash release.
+Exam quotas use largest-remainder rounding on confirmed ordinary-practice questions after practice filters, excluding skipped questions. Within each quota, personally starred questions take priority, with higher stars first and random order for ties. Unconfirmed selections and pending-answer drafts are not eligible; an empty pool prompts you to practice first. Fewer than 100 eligible questions means all are used. Public ratings are uploader self-assessments, not community averages. [DeepSeek's official release notes](https://api-docs.deepseek.com/updates/) confirm that `deepseek-flash` follows the latest V4.1 Flash release.
 
 Self-hosters: run `npm run db:migrate` before starting this release. The deployment workflow applies the additive `db/sync-v3.sql` migration automatically. The Pavilion remains independent. English library bodies still use the learning snapshot; independent media storage is a future upgrade, not included in this patch.
 

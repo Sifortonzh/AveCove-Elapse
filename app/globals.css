@@ -930,3 +930,5 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 @media (max-width:620px) {
   .product .theme-segmented { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+.segmented.type-segmented{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:425px){.segmented.type-segmented{grid-template-columns:1fr}.segmented.type-segmented button{grid-template-columns:auto 1fr auto}.segmented.type-segmented button em{grid-column:auto;margin-left:auto}}

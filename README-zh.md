@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.5" src="https://img.shields.io/badge/version-2.7.5-b43d35" />
+    <img alt="版本 2.7.6" src="https://img.shields.io/badge/version-2.7.6-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,6 +27,8 @@
 </p>
 
 > [!IMPORTANT]
+> **v2.7.6：** 模拟考试支持单选点选即确认并跳到下一题，仍在交卷后判分；各章节优先抽取高星题。练习设置新增「只做病例」，排除 A1 和 X。
+>
 > **v2.7.5：** 学习笔记导出带章节大纲；闪卡学习笔记以留白和异色答案呈现。已斩闪卡从复习隐藏，支持恢复；刷题时「查」默认搜本题库，也可切到全库。
 >
 > **v2.7.3：** 藏经阁新版提醒与保留记录导入、移动章节后重排顺序练习、以闪卡为锚点生成 Markdown 知识树，以及精简刷题控件。
@@ -67,7 +69,7 @@
 
 主站提供独立的 [Elapse 介绍](https://avecove.com/projects/elapse/)与[更新日志](https://avecove.com/updates/elapse/)，博客文章保持独立。
 
-模拟考试仅抽普通练习中有已确认正误记录的题，排除未做、仅选未确认、待答案和已斩题，再按章节比例分配；不足 100 道时全部使用，没有符合条件的题时提示先做普通练习。星级是上传者自评，不代表社区平均评分。[DeepSeek 官方更新日志](https://api-docs.deepseek.com/updates/)确认：`deepseek-flash` 自动调用最新 V4.1 Flash。
+模拟考试仅抽普通练习中有已确认正误记录的题，排除未做、仅选未确认、待答案和已斩题。按章节比例分配后，同章优先抽取个人标星题，高星优先，同星随机；不足 100 道时全部使用，没有符合条件的题时提示先做普通练习。藏经阁星级是上传者自评，不代表社区平均评分。[DeepSeek 官方更新日志](https://api-docs.deepseek.com/updates/)确认：`deepseek-flash` 自动调用最新 V4.1 Flash。
 
 自行部署请先执行 `npm run db:migrate`。自动发布流程会应用增量建表文件 `db/sync-v3.sql`。藏经阁保持独立；英文题库正文暂时仍保存在学习快照，独立图片存储属于后续升级，不包含在本次补丁中。
 

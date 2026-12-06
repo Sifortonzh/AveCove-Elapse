@@ -56,7 +56,7 @@ import { pavilionSubject, suggestQuestionBankGroup } from "./lib/bank-grouping";
 import { latestPavilionEntry, newerPavilionEntry, normalizePavilionRevision, preservePavilionRecordIds } from "./lib/pavilion-revision";
 import { getSearchTerms, compileSearchRegex, searchQuestionBanks, selectQuestionSearchBanks, type QuestionSearchBankScope, type QuestionSearchScope } from "./lib/question-search";
 import { compactQuestionNumbers } from "./lib/question-number";
-import { filterPracticeQuestionTypes, isXQuestion, practiceStats, newerPreferences } from "./lib/practice-stats";
+import { filterPracticeQuestionTypes, isCaseQuestion, isXQuestion, practiceStats, newerPreferences, type QuestionTypeScope } from "./lib/practice-stats";
 import { completedPracticeQuestions, sampleExamByChapter } from "./lib/exam-sampling";
 import { gradeMockExam } from "./lib/mock-exam";
 import NotePreviewDialog from "./components/NotePreviewDialog";
@@ -76,7 +76,6 @@ import { collectNoteExportSections, downloadBankNoteArchive, groupBankNotes, pri
 
 type Progress = Record<string, "correct" | "wrong">;
 type Scope = "all" | "unanswered" | "wrong" | "favorite";
-type QuestionTypeScope = "single" | "all";
 type Western306SubjectScope = "all" | Western306Subject;
 type StudyMode = "standard" | "blind" | "memorize";
 type AiMode = "summary" | "pitfall" | "companion";
@@ -182,7 +181,7 @@ function normalizeSettings(value: unknown): Settings {
   const themeMode: ThemeMode = stored.themeMode === "light" || stored.themeMode === "dark" || stored.themeMode === "system" || stored.themeMode === "auto"
     ? stored.themeMode
     : stored.darkMode ? "dark" : "auto";
-  return { ...defaultSettings, ...stored, questionTypes: stored.questionTypes === "all" ? "all" : "single", noteTags: noteTagCatalog(stored.noteTags), studyMode, western306Subject, themeMode, darkMode: themeMode === "dark", confirmOnOptionClick: stored.confirmOnOptionClick === true };
+  return { ...defaultSettings, ...stored, questionTypes: stored.questionTypes === "all" || stored.questionTypes === "cases" ? stored.questionTypes : "single", noteTags: noteTagCatalog(stored.noteTags), studyMode, western306Subject, themeMode, darkMode: themeMode === "dark", confirmOnOptionClick: stored.confirmOnOptionClick === true };
 }
 
 function noteSource(question: QuizQuestion) {
@@ -354,7 +353,7 @@ export default function HomePage() {
   const [questionBanks, setQuestionBanks] = useState<SavedQuestionBank[]>([]);
   const [activeBankId, setActiveBankId] = useState<string | null>(null);
   const [sessionQuestions, setSessionQuestions] = useState<QuizQuestion[]>([]);
-  const [sessionNonXOnly, setSessionNonXOnly] = useState(false);
+  const [sessionTypeScope, setSessionTypeScope] = useState<QuestionTypeScope>("all");
   const [sessionSequential, setSessionSequential] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
@@ -641,7 +640,7 @@ export default function HomePage() {
   }, [account]);
 
   const current = sessionQuestions[currentIndex];
-  const instantConfirm = Boolean(settings.confirmOnOptionClick && sessionStudyMode === "standard" && !sessionIsExam
+  const instantConfirm = Boolean(settings.confirmOnOptionClick && (sessionIsExam ? !examFinished : sessionStudyMode === "standard")
     && current && !isXQuestion(current) && (current.answer.length === 1 || !current.answer.length));
   const currentDiscussionId = current ? commentThreadId(activeBankId, current.id) : "";
 
@@ -667,7 +666,7 @@ export default function HomePage() {
   const displayedProgress = isolatedReviewSession ? reviewProgress : progress;
   const displayedAnswerSelections = isolatedReviewSession ? reviewSelections : answerSelections;
   const statsQuestions = settings.western306Subject === "all" || !questions.some(q => q.examProfile === "western-medicine-306") ? questions : questions.filter((q) => western306SubjectForQuestion(q) === settings.western306Subject);
-  const bankStats = practiceStats(statsQuestions, progress, settings.questionTypes === "single", killedQuestions);
+  const bankStats = practiceStats(statsQuestions, progress, settings.questionTypes, killedQuestions);
   const { answered, correct, wrong } = bankStats;
   const accuracy = bankStats.graded ? Math.round((correct / bankStats.graded) * 100) : 0;
   const examScore = questions.some((question) => question.examProfile === "western-medicine-306")
@@ -703,11 +702,12 @@ export default function HomePage() {
   ]) as Record<Western306SubjectScope, number>, [questions]);
   const typeCounts = useMemo(() => ({
     single: subjectFilteredQuestions.filter((question) => !isXQuestion(question)).length,
+    cases: subjectFilteredQuestions.filter(isCaseQuestion).length,
     all: subjectFilteredQuestions.length,
   }), [subjectFilteredQuestions]);
   const scopeCounts = useMemo(() => {
     const availableSubjectQuestions = subjectFilteredQuestions.filter((question) => !killedIds.has(question.id));
-    const typedQuestions = filterPracticeQuestionTypes(availableSubjectQuestions, settings.questionTypes === "single");
+    const typedQuestions = filterPracticeQuestionTypes(availableSubjectQuestions, settings.questionTypes);
     return {
       all: typedQuestions.length,
       unanswered: typedQuestions.filter((question) => !progress[question.id]).length,
@@ -1029,8 +1029,7 @@ export default function HomePage() {
     const subjectQuestions = active.western306Subject !== "all" && sourceHasModernWestern306
       ? sourceQuestions.filter((question) => western306SubjectForQuestion(question) === active.western306Subject)
       : sourceQuestions;
-    const nonXOnly = active.questionTypes === "single";
-    let pool = filterPracticeQuestionTypes(subjectQuestions, nonXOnly).filter((question) => {
+    let pool = filterPracticeQuestionTypes(subjectQuestions, active.questionTypes).filter((question) => {
       if (killedIds.has(question.id)) return false;
       if (active.scope === "unanswered") return !progress[question.id];
       if (active.scope === "wrong") return progress[question.id] === "wrong" && (!favorites.includes(question.id) || (favoriteStars[question.id] ?? 1) <= 1);
@@ -1038,7 +1037,8 @@ export default function HomePage() {
       return true;
     });
     if (proportionalExam) {
-      pool = sampleExamByChapter(completedPracticeQuestions(pool, progress), limit ?? 100);
+      const starPriority = Object.fromEntries(favorites.map(id => [id, Math.max(1, favoriteStars[id] ?? 1)]));
+      pool = sampleExamByChapter(completedPracticeQuestions(pool, progress), limit ?? 100, Math.random, starPriority);
       if (!pool.length) {
         setToast("📝 暂无已确认作答的可抽题目。先完成普通练习，再来模拟考试；仅选未确认、待答案和已斩题不会抽入。");
         return;
@@ -1057,7 +1057,7 @@ export default function HomePage() {
     setExamPins([]);
     const memorizing = active.studyMode === "memorize";
     setSessionQuestions(pool);
-    setSessionNonXOnly(nonXOnly);
+    setSessionTypeScope(active.questionTypes);
     setSessionStudyMode(active.studyMode);
     setSessionSequential(!proportionalExam && active.questionOrder === "sequential" && active.scope !== "wrong" && active.scope !== "favorite");
     setSessionScope(active.scope);
@@ -1107,7 +1107,7 @@ export default function HomePage() {
   }
 
   function replaceSessionQuestions(next: QuizQuestion[]) {
-    const pool = filterPracticeQuestionTypes(next, sessionNonXOnly);
+    const pool = filterPracticeQuestionTypes(next, sessionTypeScope);
     const retained = current ? pool.findIndex(question => question.id === current.id) : -1;
     setSessionQuestions(pool);
     if (retained >= 0) {
@@ -1129,7 +1129,7 @@ export default function HomePage() {
 
   function goPreviousQuestion() {
     let target = currentIndex - 1;
-    while (target >= 0 && killedIds.has(sessionQuestions[target].id)) target -= 1;
+    while (!sessionIsExam && target >= 0 && killedIds.has(sessionQuestions[target].id)) target -= 1;
     if (target < 0) {
       setToast("千里之行，始于足下 ✨ 已经是本轮第一题了。");
       return;
@@ -1139,7 +1139,7 @@ export default function HomePage() {
 
   function goNextQuestion() {
     let target = currentIndex + 1;
-    while (target < sessionQuestions.length && killedIds.has(sessionQuestions[target].id)) target += 1;
+    while (!sessionIsExam && target < sessionQuestions.length && killedIds.has(sessionQuestions[target].id)) target += 1;
     if (target >= sessionQuestions.length) {
       if (sessionIsExam && !examFinished) { finishMockExam(); return; }
       setToast("完结撒花 🎉 已经到达本轮最后一题！");
@@ -1170,15 +1170,14 @@ export default function HomePage() {
   }
 
   function openQuestion(questionId: string) {
-    const nonXOnly = settings.questionTypes === "single";
-    const pool = filterPracticeQuestionTypes(questions, nonXOnly);
+    const pool = filterPracticeQuestionTypes(questions, settings.questionTypes);
     const index = pool.findIndex((question) => question.id === questionId);
     if (index < 0) {
-      if (nonXOnly && questions.some(question => question.id === questionId)) setToast("这道题不在「只做非 X 型」范围内，可在练习设置切换为「全部题型」。");
+      if (settings.questionTypes !== "all" && questions.some(question => question.id === questionId)) setToast("这道题不在当前题型范围内，可在练习设置切换为「全部题型」。");
       return;
     }
     setSessionQuestions(pool);
-    setSessionNonXOnly(nonXOnly);
+    setSessionTypeScope(settings.questionTypes);
     setSessionStudyMode("standard");
     setSessionScope("all");
     setSessionSequential(true);
@@ -1200,10 +1199,17 @@ export default function HomePage() {
     setExcludedOptions((value) => ({ ...value, [current.id]: (value[current.id] ?? []).filter((item) => item !== label) }));
     if (instantConfirm) {
       setSelected([label]);
-      confirmPracticeAnswer([label], true);
+      if (sessionIsExam) {
+        // Record only this sitting. The last answer stays visible until the
+        // user explicitly hands in; advancing there would submit the exam.
+        setReviewSelections(answers => ({ ...answers, [current.id]: [label] }));
+        if (currentIndex < sessionQuestions.length - 1) resetQuestion(currentIndex + 1);
+      } else {
+        confirmPracticeAnswer([label], true);
+      }
       return;
     }
-    const next = current.multiple
+    const next = isXQuestion(current)
       ? selected.includes(label) ? selected.filter((item) => item !== label) : [...selected, label]
       : selected.includes(label) ? [] : [label];
     setSelected(next);
@@ -2119,16 +2125,15 @@ export default function HomePage() {
 
   async function openSavedQuestion(bank: SavedQuestionBank, questionId: string) {
     if (isFlashcardBank(bank)) { setFlashcardId(bank.id);setView("flashcards");setShowSearch(false);setShowNotes(false);return; }
-    const nonXOnly = settings.questionTypes === "single";
-    const pool = filterPracticeQuestionTypes(bank.questions, nonXOnly);
+    const pool = filterPracticeQuestionTypes(bank.questions, settings.questionTypes);
     const index = pool.findIndex((question) => question.id === questionId);
     if (index < 0) {
-      if (nonXOnly && bank.questions.some(question => question.id === questionId)) setToast("这道题不在「只做非 X 型」范围内，可在练习设置切换为「全部题型」。");
+      if (settings.questionTypes !== "all" && bank.questions.some(question => question.id === questionId)) setToast("这道题不在当前题型范围内，可在练习设置切换为「全部题型」。");
       return;
     }
     await selectQuestionBank(bank.id, "quiz");
     setSessionQuestions(pool);
-    setSessionNonXOnly(nonXOnly);
+    setSessionTypeScope(settings.questionTypes);
     setSessionStudyMode("standard");
     setSessionScope("all");
     setSessionSequential(true);
@@ -2254,7 +2259,7 @@ export default function HomePage() {
         <QuestionBankPage flashcards={view === "flashcards"} sourceBankNames={sourceBankNames}
           language={language}
           banks={questionBanks.filter(bank => view === "flashcards" ? isFlashcardBank(bank) : !isFlashcardBank(bank))}
-          singleOnly={settings.questionTypes === "single"}
+          typeScope={settings.questionTypes}
           killedQuestions={killedQuestions}
           activeBankId={activeBankId}
           onHome={() => setView("home")}
@@ -2329,7 +2334,7 @@ export default function HomePage() {
           onToggleExamPin={() => setExamPins(ids => ids.includes(current.id) ? ids.filter(id => id !== current.id) : [...ids, current.id])}
           mockExamSummary={sessionIsExam && examFinished ? gradeMockExam(sessionQuestions, reviewSelections) : undefined}
           result={displayedProgress[current.id]}
-          killed={killedIds.has(current.id)}
+          killed={!sessionIsExam && killedIds.has(current.id)}
           relatedQuestions={currentGroupQuestions}
           relatedProgress={displayedProgress}
           favorite={isFavorite}
@@ -2496,13 +2501,13 @@ function reconcileQuestionBankOrder(order: string[], ids: string[]) {
   return [...order.filter((id, index) => available.has(id) && order.indexOf(id) === index), ...ids.filter((id) => !order.includes(id))];
 }
 
-function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, language, banks, activeBankId, progress, favorites, favoriteStars, notes, singleOnly, killedQuestions, onHome, onImport, onRequests, onImportAnswers, onSelect, onUpdate, onToggleFeatured, onDelete, onReset }: {
+function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, language, banks, activeBankId, progress, favorites, favoriteStars, notes, typeScope, killedQuestions, onHome, onImport, onRequests, onImportAnswers, onSelect, onUpdate, onToggleFeatured, onDelete, onReset }: {
   language: UiLanguage;
   banks: SavedQuestionBank[];
   flashcards?: boolean;
   sourceBankNames: ReadonlyMap<string, string>;
   onGroupSaved: () => Promise<void>;
-  singleOnly: boolean;
+  typeScope: QuestionTypeScope;
   killedQuestions: string[];
   activeBankId: string | null;
   progress: Progress;
@@ -2751,7 +2756,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
     <main>
       <label className="bank-global-search"><Search /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={flashcards ? "搜索闪卡名称、分组、简介或来源" : "搜索题库名称、分组、简介或来源"} />{keyword && <span>{filteredBanks.length}</span>}</label>
       <section className="bank-library-section"><div className="bank-section-title compact"><div><h2>{flashcards ? "⚡ 唯快不破 · 闪卡" : keyword ? homeDetails[language].bankResults : t.banks} <em>{keyword ? `${filteredBanks.length}/${banks.length}` : banks.length}</em></h2></div><div className="bank-section-controls">{keyword && <button className="bank-search-clear" onClick={() => setQuery("")}><X size={16} />清除搜索</button>}<div className="bank-sort-control"><label htmlFor="bank-sort-mode">{flashcards ? "闪卡排序" : "题库排序"}</label><select id="bank-sort-mode" value={sortMode} onChange={(event) => changeSortMode(event.target.value as QuestionBankSortMode)}><option value="imported-desc">最近导入</option><option value="imported-asc">最早导入</option><option value="name-asc">名称 A-Z</option><option value="name-desc">名称 Z-A</option><option value="custom">自定义排序</option></select></div></div></div>{filteredBanks.length ? <div className="bank-library-content"><section className="featured-bank-section" aria-labelledby="featured-bank-title"><header><div><span className="featured-bank-mark"><Sparkles /></span><span><h2 id="featured-bank-title">{flashcards ? "精选闪卡" : "精选试卷"}</h2></span></div><em>{featuredBanks.length} 份精选</em></header>{featuredBanks.length ? <div className="featured-bank-grid">{featuredBanks.map((bank) => {
-        const stats = practiceStats(bank.questions, progress, singleOnly, killedQuestions);
+        const stats = practiceStats(bank.questions, progress, flashcards ? "all" : typeScope, killedQuestions);
         const completed = stats.answered;
         const completion = stats.percent;
         const completionLabel = completion.toFixed(2);
@@ -2770,7 +2775,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
         const descriptionExpanded = expandedDescriptionIds.includes(bank.id);
         const descriptionIsLong = bank.description.length > 120 || bank.description.includes("\n");
         const pendingAnswerCount = bank.questions.filter((question) => !question.answer.length).length;
-        const stats = practiceStats(bank.questions, progress, singleOnly, killedQuestions);
+        const stats = practiceStats(bank.questions, progress, flashcards ? "all" : typeScope, killedQuestions);
         const completedCount = stats.answered;
         const completion = stats.percent;
         const completionLabel = completion.toFixed(2);
@@ -2790,7 +2795,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
           </form> : <><span className="bank-group-chip">{displayGroups.get(bank.id)}</span><h3>{bank.name}</h3><p>{flashcards ? `${bank.questions.length} 张闪卡` : `${bank.questions.length} 道题 · 单选 ${singleCount} · 多选 ${multipleCount}`}</p>
             {(bank.sourceTitle || bank.edition || bank.author || bank.copyrightNotice) && <section className="bank-source-summary"><div><ShieldCheck size={14} /><strong>{[bank.sourceTitle, bank.edition].filter(Boolean).join(" · ") || "来源信息待补充"}</strong></div>{bank.author && <p>作者 / 编者：{bank.author}</p>}{bank.copyrightNotice && <p>版权说明：{bank.copyrightNotice}</p>}</section>}
             {bank.description && <section className={`bank-description ${descriptionExpanded ? "expanded" : ""}`}><div><span><FileText size={14} />{flashcards ? "闪卡简介" : "题库简介"}</span>{descriptionIsLong && <button type="button" aria-expanded={descriptionExpanded} onClick={() => toggleDescription(bank.id)}>{descriptionExpanded ? "收起" : "展开全文"}<ChevronRight size={14} /></button>}</div><p>{bank.description}</p></section>}
-            <div className="bank-card-progress" aria-label={`已完成 ${completedCount} 道，共 ${stats.total} 道，进度 ${completionLabel}%`}><div><span>{singleOnly ? "非 X 型进度" : "学习进度"} · {completedCount}/{stats.total}</span><b>{completionLabel}%</b></div><i><b style={{ width: `${completion}%` }} /></i></div>
+            <div className="bank-card-progress" aria-label={`已完成 ${completedCount} 道，共 ${stats.total} 道，进度 ${completionLabel}%`}><div><span>{!flashcards && typeScope === "cases" ? "病例进度" : !flashcards && typeScope === "single" ? "非 X 型进度" : "学习进度"} · {completedCount}/{stats.total}</span><b>{completionLabel}%</b></div><i><b style={{ width: `${completion}%` }} /></i></div>
           </>}
           <p className="bank-import-date">导入日期：{new Date(bank.importedAt).toLocaleDateString("zh-CN")}</p>
           {isDeleting ? <div className="bank-delete-confirm"><p>确认删除“我的题库”中的这份文件？同步设备上的私人副本也会移除；藏经阁已发布的公开副本保持独立，不会一起删除。</p><label className="archive-delete-choice"><input type="checkbox" checked={archiveBeforeDelete} onChange={event => setArchiveBeforeDelete(event.target.checked)} disabled={deleteBusy}/>📓 是否将题库笔记以最少文件存储归档 📃</label><InfoNotice title="笔记归档">将笔记、图片、手绘和相关题目保存为一份离线 HTML，也可在「我的笔记」重新下载。</InfoNotice>{deleteError && <p role="alert">{deleteError}</p>}<div><button disabled={deleteBusy} onClick={async () => { setDeleteBusy(true); setDeleteError(""); try { await onDelete(bank.id, archiveBeforeDelete); setDeletingId(null); } catch (error) { setDeleteError(error instanceof Error ? error.message : "删除失败，题库保留"); } finally { setDeleteBusy(false); } }}>{deleteBusy ? "正在保存…" : "确认移除"}</button><button disabled={deleteBusy} onClick={() => setDeletingId(null)}>取消</button></div></div> : <footer><button className="bank-open" onClick={() => onSelect(bank.id)} disabled={isActive}>{isActive ? "正在使用" : "设为当前"}</button><button aria-label="编辑题库名称与简介" title="编辑题库名称与简介" onClick={() => beginEdit(bank)}><Pencil /></button><button aria-label="重置刷题记录" title="重置刷题记录" onClick={() => setResettingBank(bank)}><RotateCcw /></button><button aria-label="导出题库复习笔记" title={noteExportCount ? `导出 ${noteExportCount} 道精选或批注题为 PDF` : "暂无可导出的精选或批注题"} disabled={!noteExportCount} onClick={() => exportBankNotes(bank)}><Printer /></button><button aria-label="分享题库" title="分享题库" onClick={() => setSharingBank(bank)}><Share2 /></button><button className="danger" aria-label="删除题库" title="删除题库" onClick={() => { setDeletingId(bank.id); setArchiveBeforeDelete(true); setDeleteError(""); }}><Trash2 /></button></footer>}
@@ -3290,7 +3295,7 @@ function QuizView(props: {
         {props.killed && <div className="killed-question-banner"><Scissors size={18} /><div><strong>本题已斩</strong></div><button onClick={() => props.onUpdateKilled([current.id], false)}>恢复本题</button></div>}
         {current.sharedStem && <section className="shared-medical-stem"><span>{current.medicalQuestionType === "A4" ? "递进病例" : "共用题干"}</span><p><MathText text={current.sharedStem} /></p><QuestionImages images={current.sharedStemImages} label="共用题干图片" /></section>}
         {props.relatedQuestions.length > 1 && <section className="linked-question-group"><header><strong>同组题目</strong></header><div>{props.relatedQuestions.map((question) => <button key={question.id} className={`${question.id === current.id ? "active" : ""} ${props.relatedProgress[question.id] ?? ""}`} onClick={() => props.onOpenRelated(question.id)}><b>{question.sourceNumber}</b><span>{question.stem}</span>{props.relatedProgress[question.id] === "correct" ? <Check size={14} /> : props.relatedProgress[question.id] === "wrong" ? <X size={14} /> : null}</button>)}</div></section>}
-        <article className="question-body"><h1><MathText text={current.stem} /></h1><QuestionImages key={current.id} images={current.sourceImages} extraImages={current.images} missing={current.imageSourceMissing || current.imagePending} />{!submitted && !memorizing && <p className="choose-hint option-gesture-hint">{props.instantConfirm ? "单击确认 · 右侧按钮排除" : "单击选择或取消 · 双击排除干扰项"}</p>}<div className="answer-options">{current.options.map((option) => {
+        <article className="question-body"><h1><MathText text={current.stem} /></h1><QuestionImages key={current.id} images={current.sourceImages} extraImages={current.images} missing={current.imageSourceMissing || current.imagePending} />{!submitted && !memorizing && <p className="choose-hint option-gesture-hint">{props.instantConfirm ? examActive ? lastExamQuestion ? "单击确认 · 交卷后判分" : "单击确认并下一题" : "单击确认 · 右侧按钮排除" : "单击选择或取消 · 双击排除干扰项"}</p>}<div className="answer-options">{current.options.map((option) => {
           const picked = selected.includes(option.label);
           const ruledOut = excluded.includes(option.label);
           const isAnswer = submitted && current.answer.includes(option.label);
@@ -3605,7 +3610,7 @@ function LearningPanel({ onFlashcard, bankName, current, submitted, note, onSear
 function SettingsModal({ settings, counts, typeCounts, western306SubjectCounts, showWestern306Subjects, onChange, onClose, onStart }: {
   settings: Settings;
   counts: Record<Scope, number>;
-  typeCounts: { single: number; all: number };
+  typeCounts: Record<QuestionTypeScope, number>;
   western306SubjectCounts: Record<Western306SubjectScope, number>;
   showWestern306Subjects: boolean;
   onChange: (settings: Settings) => void;
@@ -3615,7 +3620,7 @@ function SettingsModal({ settings, counts, typeCounts, western306SubjectCounts, 
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value });
   return <div className="modal-layer" onMouseDown={onClose}><section className="settings-modal" onMouseDown={(event) => event.stopPropagation()}><header><div><h2>设置你的练习方式</h2></div><button onClick={onClose}><X /></button></header><div className="setting-section study-mode-section"><label>刷题模式</label><div className="study-mode-grid"><button className={settings.studyMode === "standard" ? "active" : ""} onClick={() => update("studyMode", "standard")}><Target size={19} /><strong>标准练习</strong></button><button className={settings.studyMode === "blind" ? "active" : ""} onClick={() => update("studyMode", "blind")}><EyeOff size={19} /><strong>盲刷</strong></button><button className={settings.studyMode === "memorize" ? "active" : ""} onClick={() => update("studyMode", "memorize")}><Eye size={19} /><strong>背题</strong></button></div></div><div className="setting-section"><label>题目范围</label><div className="choice-grid">{([
     ["all", "全部题目", Library], ["unanswered", "未练题目", Zap], ["wrong", "错题复盘", RotateCcw], ["favorite", "精选题", Star],
-  ] as Array<[Scope, string, typeof Library]>).map(([value, label, Icon]) => <button key={value} className={settings.scope === value ? "active" : ""} onClick={() => update("scope", value)}><Icon size={18} /><span>{label}</span><em>{counts[value]}</em></button>)}</div></div>{showWestern306Subjects && <div className="setting-section western306-subject-section"><label>西综 306 · 只练某一科</label><div className="western306-subject-grid"><button className={settings.western306Subject === "all" ? "active" : ""} onClick={() => update("western306Subject", "all")}><strong>全部科目</strong><em>{western306SubjectCounts.all} 道</em></button>{WESTERN_306_SUBJECTS.map((subject) => <button key={subject.id} className={settings.western306Subject === subject.id ? "active" : ""} onClick={() => update("western306Subject", subject.id)}><strong>{subject.label}</strong><em>{western306SubjectCounts[subject.id]} 道</em></button>)}</div></div>}<div className="setting-section"><label>题型范围</label><div className="segmented type-segmented"><button className={settings.questionTypes === "single" ? "active" : ""} onClick={() => update("questionTypes", "single")}><CheckCircle2 size={17} /><span>只做非 X 型</span><em>{typeCounts.single} 道</em></button><button className={settings.questionTypes === "all" ? "active" : ""} onClick={() => update("questionTypes", "all")}><ListChecks size={17} /><span>全部题型</span><em>{typeCounts.all} 道</em></button></div></div><div className="setting-section"><label>题目顺序</label><div className="segmented"><button className={settings.questionOrder === "sequential" ? "active" : ""} onClick={() => update("questionOrder", "sequential")}><BookOpen size={17} />顺序练习</button><button className={settings.questionOrder === "random" ? "active" : ""} onClick={() => update("questionOrder", "random")}><Shuffle size={17} />随机练习</button></div></div><div className="setting-section"><label>界面主题</label><div className="segmented theme-segmented"><button className={settings.themeMode === "auto" ? "active" : ""} aria-pressed={settings.themeMode === "auto"} title="23:00 至次日 06:00 为夜间" onClick={() => onChange({ ...settings, themeMode: "auto", darkMode: false })}><Clock3 size={17} />自动昼夜</button><button className={settings.themeMode === "system" ? "active" : ""} onClick={() => onChange({ ...settings, themeMode: "system", darkMode: false })}><Settings2 size={17} />跟随设备</button><button className={settings.themeMode === "light" ? "active" : ""} onClick={() => onChange({ ...settings, themeMode: "light", darkMode: false })}><Sun size={17} />日间</button><button className={settings.themeMode === "dark" ? "active" : ""} onClick={() => onChange({ ...settings, themeMode: "dark", darkMode: true })}><Moon size={17} />夜间</button></div></div><div className="switch-list"><SwitchRow label="选项随机" value={settings.shuffleOptions} onChange={(value) => update("shuffleOptions", value)} /><SwitchRow label="点击选项即确认" value={settings.confirmOnOptionClick} onChange={(value) => update("confirmOnOptionClick", value)} /><SwitchRow label="答对自动下一题" value={settings.autoNext} onChange={(value) => update("autoNext", value)} /><SwitchRow label="返回上一题时显示答案" value={settings.showAnswerOnReturn} onChange={(value) => update("showAnswerOnReturn", value)} /><SwitchRow label="错题自动收藏" value={settings.autoFavoriteWrong} onChange={(value) => update("autoFavoriteWrong", value)} /></div><button className="start-button" onClick={onStart} disabled={!counts[settings.scope]}><Play size={17} fill="currentColor" />{counts[settings.scope] ? "开始练习" : "当前筛选没有题目"} <span>{counts[settings.scope]} 道</span></button></section></div>;
+  ] as Array<[Scope, string, typeof Library]>).map(([value, label, Icon]) => <button key={value} className={settings.scope === value ? "active" : ""} onClick={() => update("scope", value)}><Icon size={18} /><span>{label}</span><em>{counts[value]}</em></button>)}</div></div>{showWestern306Subjects && <div className="setting-section western306-subject-section"><label>西综 306 · 只练某一科</label><div className="western306-subject-grid"><button className={settings.western306Subject === "all" ? "active" : ""} onClick={() => update("western306Subject", "all")}><strong>全部科目</strong><em>{western306SubjectCounts.all} 道</em></button>{WESTERN_306_SUBJECTS.map((subject) => <button key={subject.id} className={settings.western306Subject === subject.id ? "active" : ""} onClick={() => update("western306Subject", subject.id)}><strong>{subject.label}</strong><em>{western306SubjectCounts[subject.id]} 道</em></button>)}</div></div>}<div className="setting-section"><label>题型范围</label><div className="segmented type-segmented"><button className={settings.questionTypes === "single" ? "active" : ""} aria-pressed={settings.questionTypes === "single"} onClick={() => update("questionTypes", "single")}><CheckCircle2 size={17} /><span>只做非 X 型</span><em>{typeCounts.single} 道</em></button><button className={settings.questionTypes === "cases" ? "active" : ""} aria-pressed={settings.questionTypes === "cases"} onClick={() => update("questionTypes", "cases")}><BookOpen size={17} /><span>只做病例</span><em>{typeCounts.cases} 道</em></button><button className={settings.questionTypes === "all" ? "active" : ""} aria-pressed={settings.questionTypes === "all"} onClick={() => update("questionTypes", "all")}><ListChecks size={17} /><span>全部题型</span><em>{typeCounts.all} 道</em></button></div></div><div className="setting-section"><label>题目顺序</label><div className="segmented"><button className={settings.questionOrder === "sequential" ? "active" : ""} onClick={() => update("questionOrder", "sequential")}><BookOpen size={17} />顺序练习</button><button className={settings.questionOrder === "random" ? "active" : ""} onClick={() => update("questionOrder", "random")}><Shuffle size={17} />随机练习</button></div></div><div className="setting-section"><label>界面主题</label><div className="segmented theme-segmented"><button className={settings.themeMode === "auto" ? "active" : ""} aria-pressed={settings.themeMode === "auto"} title="23:00 至次日 06:00 为夜间" onClick={() => onChange({ ...settings, themeMode: "auto", darkMode: false })}><Clock3 size={17} />自动昼夜</button><button className={settings.themeMode === "system" ? "active" : ""} onClick={() => onChange({ ...settings, themeMode: "system", darkMode: false })}><Settings2 size={17} />跟随设备</button><button className={settings.themeMode === "light" ? "active" : ""} onClick={() => onChange({ ...settings, themeMode: "light", darkMode: false })}><Sun size={17} />日间</button><button className={settings.themeMode === "dark" ? "active" : ""} onClick={() => onChange({ ...settings, themeMode: "dark", darkMode: true })}><Moon size={17} />夜间</button></div></div><div className="switch-list"><SwitchRow label="选项随机" value={settings.shuffleOptions} onChange={(value) => update("shuffleOptions", value)} /><SwitchRow label="点击选项即确认" value={settings.confirmOnOptionClick} onChange={(value) => update("confirmOnOptionClick", value)} /><SwitchRow label="答对自动下一题" value={settings.autoNext} onChange={(value) => update("autoNext", value)} /><SwitchRow label="返回上一题时显示答案" value={settings.showAnswerOnReturn} onChange={(value) => update("showAnswerOnReturn", value)} /><SwitchRow label="错题自动收藏" value={settings.autoFavoriteWrong} onChange={(value) => update("autoFavoriteWrong", value)} /></div><button className="start-button" onClick={onStart} disabled={!counts[settings.scope]}><Play size={17} fill="currentColor" />{counts[settings.scope] ? "开始练习" : "当前筛选没有题目"} <span>{counts[settings.scope]} 道</span></button></section></div>;
 }
 
 function SwitchRow({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {

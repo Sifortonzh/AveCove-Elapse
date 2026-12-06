@@ -16,7 +16,7 @@ function shuffled<T>(items: readonly T[], random: () => number): T[] {
 }
 
 /** Largest-remainder allocation keeps chapter quotas within one question of their share. */
-export function sampleExamByChapter(questions: readonly QuizQuestion[], limit = 100, random: () => number = Math.random): QuizQuestion[] {
+export function sampleExamByChapter(questions: readonly QuizQuestion[], limit = 100, random: () => number = Math.random, starPriority: Readonly<Record<string, number>> = {}): QuizQuestion[] {
   const unique = [...new Map(questions.map(question => [question.id, question])).values()];
   const target = Math.min(unique.length, Math.max(0, Math.floor(limit)));
   if (!target) return [];
@@ -36,5 +36,9 @@ export function sampleExamByChapter(questions: readonly QuizQuestion[], limit = 
     if (remaining-- <= 0) break;
     quota.count++;
   }
-  return shuffled(quotas.flatMap(({ group, count }) => shuffled(group, random).slice(0, count)), random);
+  // Shuffle first so ties remain random. Only the sample is prioritized; the
+  // exam order is shuffled again so position never reveals the star history.
+  const stars = (question: QuizQuestion) => starPriority[question.id] ?? 0;
+  return shuffled(quotas.flatMap(({ group, count }) =>
+    shuffled(group, random).sort((a, b) => stars(b) - stars(a)).slice(0, count)), random);
 }
