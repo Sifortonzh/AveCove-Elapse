@@ -697,6 +697,23 @@ test("filtered progress, chapter totals and newer settings share one contract", 
   assert.match(await text("app/components/PracticeExtras.tsx"),/"✅" : "❌"/);
 });
 
+test("labels X stems once without mutating source text and exposes whole-group disclosure", async () => {
+  const source = await text("app/lib/practice-stats.ts");
+  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { questionStemTypeMarker } = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const question = Object.freeze({ stem: "示例题", medicalQuestionType: "X", answer: ["A"] });
+  assert.equal(questionStemTypeMarker(question), "【X】");
+  assert.equal(question.stem, "示例题");
+  assert.equal(questionStemTypeMarker({ ...question, stem: "示例题【X】  " }), "");
+  assert.equal(questionStemTypeMarker({ stem: "普通题", answer: ["A"] }), "");
+  assert.equal(questionStemTypeMarker({ stem: "旧格式多选", answer: ["A","B"] }), "【X】");
+  const page = await text("app/page.tsx");
+  assert.match(page, /aria-expanded=\{!groupCollapsed\} aria-controls=\{contentId\}/);
+  assert.match(page, /id=\{contentId\} hidden=\{groupCollapsed\}/);
+  assert.match(page, /function locateOriginalBank[\s\S]*?setCollapsedGroups/);
+  assert.match(page, /banks\.filter\(bank => displayGroups\.get\(bank\.id\) === previous\)/);
+});
+
 test("split sync isolates bank writes and retries only temporary failures", async () => {
   const route = await text("app/api/sync/route.ts");
   const store = await text("app/lib/server/sync-store.ts");
@@ -1403,7 +1420,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2158,7 +2175,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.1");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2656,7 +2673,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2717,7 +2734,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2735,7 +2752,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2755,7 +2772,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);

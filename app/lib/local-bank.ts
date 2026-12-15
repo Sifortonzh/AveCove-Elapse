@@ -397,20 +397,33 @@ export async function loadQuestionBankGroupDescriptions() {
   return normalizeGroupDescriptions(await readValue<unknown>("group-descriptions"));
 }
 
-export async function editQuestionBankGroup(previous: string, name: string, description: string) {
+export async function editQuestionBankGroup(previous: string, name: string, description: string, memberIds: readonly string[], visibleGroups: readonly string[]) {
   const groupName = normalizeQuestionBankGroup(name.trim());
   if (!groupName || groupName.length > 60) throw new Error("分组名称需为 1–60 字。");
+  const renaming = previous !== groupName;
   const banks = await listQuestionBanks();
-  if (previous !== groupName && banks.some(b => b.groupName === groupName)) throw new Error("已有同名分组，请换个名称，避免误合并。");
+  const ids = new Set(memberIds);
+  const members = banks.filter(bank => ids.has(bank.id)
+    && (bank.groupName === previous || (!bank.groupName && (previous === "未分组题库" || bank.name === previous))));
+  if (!members.length || members.length !== ids.size) throw new Error("分组成员已变化，请刷新题库后重试。");
+  if (renaming && (groupName === "未分组题库" || visibleGroups.includes(groupName) || banks.some(b => b.groupName === groupName))) {
+    throw new Error("分组名称已被使用，请换个名称。");
+  }
+  const previousStillUsed = banks.some(bank => !ids.has(bank.id) && (bank.groupName || "未分组题库") === previous);
   const descriptions = await loadQuestionBankGroupDescriptions();
-  delete descriptions[previous];
-  descriptions[groupName] = description.trim().slice(0, 1000);
-  const order = (await loadQuestionBankGroupOrder()).map(n => n === previous ? groupName : n);
+  const order = (await loadQuestionBankGroupOrder()).flatMap(n => renaming && n === previous
+    ? previousStillUsed ? [previous, groupName] : [groupName]
+    : [n]);
+  const nextDescriptions = Object.fromEntries([
+    ...Object.entries(descriptions).filter(([key]) => key !== groupName && (key !== previous || previousStillUsed)),
+    [groupName, description.trim().slice(0, 1000)],
+  ]);
   const updatedAt = new Date().toISOString();
   await writeValues([
-    ...banks.filter(b => (b.groupName || "未分组题库") === previous).map(b => [bankKey(b.id), { ...b, groupName, updatedAt }] as [IDBValidKey, unknown]),
-    ["group-descriptions", descriptions], [GROUP_ORDER_KEY, order], [PREFERENCES_UPDATED_AT_KEY, updatedAt],
+    ...(renaming ? members : []).map(b => [bankKey(b.id), { ...b, groupName, updatedAt }] as [IDBValidKey, unknown]),
+    ["group-descriptions", nextDescriptions], [GROUP_ORDER_KEY, normalizeGroupOrder(order)], [PREFERENCES_UPDATED_AT_KEY, updatedAt],
   ]);
+  return groupName;
 }
 
 export async function saveQuestionBankGroupOrder(order: string[]): Promise<string[]> {

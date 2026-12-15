@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="Version 2.7.6" src="https://img.shields.io/badge/version-2.7.6-b43d35" />
+    <img alt="Version 2.7.6.1" src="https://img.shields.io/badge/version-2.7.6.1-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.6:** Mock exams can advance immediately after a single-choice answer with one-tap confirmation enabled. Stars take priority within each chapter quota; results still wait for submission. The new case-only filter excludes A1 and X.
+> **v2.7.6.1:** The answer sheet uses a shorter legend, X-type questions end with `【X】`, and library groups can be collapsed or renamed without losing practice progress.
 >
 > **v2.7.5:** Notes exports include a linked chapter outline; flashcard study sheets separate recall blanks from the answers. Slashed flashcards stay out of review until restored. In-practice search starts in the current bank and can expand to the full library.
 >

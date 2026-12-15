@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.6" src="https://img.shields.io/badge/version-2.7.6-b43d35" />
+    <img alt="版本 2.7.6.1" src="https://img.shields.io/badge/version-2.7.6.1-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.6：** 模拟考试支持单选点选即确认并跳到下一题，仍在交卷后判分；各章节优先抽取高星题。练习设置新增「只做病例」，排除 A1 和 X。
+> **v2.7.6.1：** 答题卡图例更精简，X 型题题干末尾显示「【X】」；题库分组可整组折叠、改名或编辑简介，不影响练习进度。
 >
 > **v2.7.5：** 学习笔记导出带章节大纲；闪卡学习笔记以留白和异色答案呈现。已斩闪卡从复习隐藏，支持恢复；刷题时「查」默认搜本题库，也可切到全库。
 >

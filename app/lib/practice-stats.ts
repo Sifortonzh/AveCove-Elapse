@@ -8,6 +8,10 @@ export function isXQuestion(question: QuizQuestion): boolean {
     || question.answer.length > 1;
 }
 
+export function questionStemTypeMarker(question: QuizQuestion): "" | "【X】" {
+  return isXQuestion(question) && !question.stem.trimEnd().endsWith("【X】") ? "【X】" : "";
+}
+
 export type QuestionTypeScope = "single" | "cases" | "all";
 
 export function isCaseQuestion(question: QuizQuestion): boolean {
