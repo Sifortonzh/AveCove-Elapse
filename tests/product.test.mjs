@@ -1420,7 +1420,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -1971,6 +1971,31 @@ test("keeps published Pavilion snapshots when a private bank is deleted", async 
   assert.match(aiSource, /hongdou-question-bank/);
 });
 
+test("shows original exam numbers without changing answer-sheet numbering", async () => {
+  const { batchOriginalQuestionNumber } = await loadBatchAnswer();
+  assert.equal(batchOriginalQuestionNumber("1"), "01");
+  assert.equal(batchOriginalQuestionNumber(" 001 "), "001");
+  assert.equal(batchOriginalQuestionNumber("04-117"), "04-117");
+  assert.equal(batchOriginalQuestionNumber(""), "");
+  const page = await text("app/page.tsx");
+  assert.match(page, /lockedQuestions\.map\(\(question, index\) => \[question\.id, index \+ 1\]\)/);
+  assert.match(page, /className="batch-original-number">\/\{originalNumber\}/);
+  assert.match(page, /lockedQuestions\[answerSheetIndex\]/);
+});
+
+test("keeps all bank descriptions expandable and exposes AI source export after parsing", async () => {
+  const [page, css, guide, workbench, fileImport] = await Promise.all([
+    text("app/page.tsx"), text("app/globals.css"), text("app/components/FlashcardGuide.tsx"),
+    text("app/components/DocumentImportWorkbench.tsx"), text("app/lib/file-import.ts"),
+  ]);
+  assert.match(page, /bank\.description && <section className="bank-description"><details><summary>/);
+  assert.match(css, /details\[open\]\+\.bank-description-preview\{display:none\}/);
+  assert.match(guide, /准备资料[\s\S]*生成闪卡[\s\S]*核对并导入/);
+  assert.match(workbench, /setExtractedText\(result\.extractedText\)/);
+  assert.match(workbench, /setExtractedText\(caught\.extractedText\)/);
+  assert.match(fileImport, /rawLength: text\.length, extractedText: text/);
+});
+
 test("exports an external-AI source package without pretending it is already an importable bank", async () => {
   const source = await text("app/lib/ai-source-export.ts");
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -2175,7 +2200,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.1");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.2");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2673,7 +2698,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2681,7 +2706,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
   assert.match(localBank, /export async function listPavilionQuestionBanks/);
   assert.match(page, /BATCH ANSWER · 任意起点/);
   assert.match(page, /从答题卡题号开始/);
-  assert.match(page, /答题卡第 \{answerSheetNumber\} 题/);
+  assert.match(page, /aria-label=\{`答题卡第 \$\{answerSheetNumber\} 题/);
   assert.match(page, /保存已选 \$\{selectedEntries\.length\} 题/);
   assert.match(page, /完全替换/);
   assert.match(page, /保留刷题记录/);
@@ -2734,7 +2759,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2752,7 +2777,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2772,7 +2797,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.1");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);

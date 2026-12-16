@@ -2,6 +2,11 @@ import type { QuizQuestion } from "./question-parser";
 
 export type BatchAnswerEntry = { questionId: string; answer: string[] };
 
+export function batchOriginalQuestionNumber(sourceNumber?: string): string {
+  const original = sourceNumber?.trim() ?? "";
+  return /^\d+$/.test(original) ? original.padStart(2, "0") : original;
+}
+
 export function pendingAnswerQuestions(questions: QuizQuestion[]) {
   return questions.filter((question) => !question.answer.length || question.answerPending);
 }

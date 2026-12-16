@@ -13,9 +13,9 @@ import FlashcardGuide from "./FlashcardGuide";
 import {parseFlashcards, partitionFlashcardReview} from "../lib/flashcards";
 import {printNotePdf} from "../lib/note-pdf-export";
 
-export function FlashcardImport({onSave,onClose}:{onSave:(bank:ReturnType<typeof parseFlashcards>)=>Promise<void>;onClose:()=>void}){
+export function FlashcardImport({onSave,onClose,onExtract}:{onSave:(bank:ReturnType<typeof parseFlashcards>)=>Promise<void>;onClose:()=>void;onExtract?:()=>void}){
  const [error,setError]=useState("");const [busy,setBusy]=useState(false);
- return <div className="modal-layer"><section className="settings-modal"><header><h2>⚡ 红豆闪卡导入</h2><button onClick={onClose}>关闭</button></header><input type="file" accept=".json,application/json" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;setBusy(true);setError("");try{if(f.size>24000000)throw Error("请选择小于 24 MB 的 JSON");await onSave(parseFlashcards(JSON.parse(await f.text())));onClose();}catch(err){setError(err instanceof Error?err.message:"导入失败");}finally{setBusy(false);}}}/><FlashcardGuide />{error&&<p role="alert">{error}</p>}</section></div>;
+ return <div className="modal-layer"><section className="settings-modal"><header><h2>⚡ 红豆闪卡导入</h2><button onClick={onClose} disabled={busy}>关闭</button></header><input type="file" accept=".json,application/json" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(!f)return;setBusy(true);setError("");try{if(f.size>24000000)throw Error("请选择小于 24 MB 的 JSON");await onSave(parseFlashcards(JSON.parse(await f.text())));onClose();}catch(err){setError(err instanceof Error?err.message:"导入失败");}finally{setBusy(false);}}}/><FlashcardGuide onExtract={onExtract} disabled={busy} />{error&&<p role="alert">{error}</p>}</section></div>;
 }
 
 // Study layout follows the ordinary practice shell.

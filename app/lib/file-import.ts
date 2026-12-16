@@ -89,6 +89,7 @@ export async function importQuestionFile(
   questions: QuizQuestion[];
   usedOcr: boolean;
   rawLength: number;
+  extractedText: string;
   answeredCount: number;
   pendingAnswerCount: number;
 }> {
@@ -110,7 +111,7 @@ export async function importQuestionFile(
     progress: 100,
     detail: `识别 ${questions.length} 道客观题 · 已关联答案 ${answeredCount}${pendingAnswerCount ? ` · 待答案 ${pendingAnswerCount}` : ""}`,
   });
-  return { questions, usedOcr, rawLength: text.length, answeredCount, pendingAnswerCount };
+  return { questions, usedOcr, rawLength: text.length, extractedText: text, answeredCount, pendingAnswerCount };
 }
 
 async function extractPdf(file: File, onUpdate: (update: ImportUpdate) => void, signal?: AbortSignal) {

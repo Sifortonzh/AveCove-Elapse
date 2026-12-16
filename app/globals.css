@@ -951,3 +951,25 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 .compact-answer-legend span{gap:3px;white-space:nowrap}
 .question-stem-type{margin-inline-start:.25em;color:var(--bean);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.bank-group-disclosure{transition:none}}
+
+.bank-description details>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;list-style:none;cursor:pointer;color:var(--green);font-weight:700}
+.bank-description details>summary::-webkit-details-marker{display:none}
+.bank-description summary>span,.bank-description-toggle{display:inline-flex;align-items:center;gap:6px}
+.bank-description .bank-description-toggle{color:var(--bean);white-space:nowrap;font-weight:400}
+.bank-description .bank-description-less,.bank-description details[open] .bank-description-more{display:none}
+.bank-description details[open] .bank-description-less{display:inline}
+.bank-description details[open] .bank-description-toggle svg{transform:rotate(90deg)}
+.bank-description details>p{margin:9px 0 0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.bank-description details[open]+.bank-description-preview{display:none}
+.batch-original-number{color:var(--muted);font-weight:400}
+.ai-source-entry{justify-self:start;display:inline-flex;align-items:center;gap:6px}
+.flashcard-guide{grid-template-columns:minmax(0,1fr)}
+.flashcard-guide-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.flashcard-guide-heading h3{margin:0;font-size:1.05rem}
+.flashcard-guide-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none;counter-reset:flashcard-guide-step}
+.flashcard-guide-steps>li{min-width:0;display:flex;flex-direction:column;gap:6px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;counter-increment:flashcard-guide-step}
+.flashcard-guide-steps>li>strong::before{content:counter(flashcard-guide-step) " · ";color:var(--bean)}
+.flashcard-guide-steps>li>p{margin:0 0 auto;font-size:.85rem}
+.flashcard-guide-steps .outline-action{width:max-content;max-width:100%;text-decoration:none}
+.document-import-guidance .ai-json-actions button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:700px){.flashcard-guide-steps{grid-template-columns:minmax(0,1fr)}}

@@ -52,6 +52,7 @@ export default function DocumentImportWorkbench({ onClose, onSave, initialFile }
     try {
       const result = await importQuestionFile(file, setState, controller.signal);
       setQuestions(result.questions);
+      setExtractedText(result.extractedText);
       setUsedOcr(result.usedOcr);
     } catch (caught) {
       if (caught instanceof QuestionRecognitionError) {
@@ -86,7 +87,7 @@ export default function DocumentImportWorkbench({ onClose, onSave, initialFile }
       {state.progress > 0 && <div className="document-import-progress"><div><strong>{state.phase}</strong><span>{state.progress}%</span></div><i><b style={{ width: `${state.progress}%` }} /></i><p>{state.detail}</p></div>}
       {error && <div className="import-error"><AlertCircle />{error}</div>}
       {questions.length > 0 && <div className="document-import-result"><div><strong>识别 {questions.length} 题</strong><span>有答案 {answered} · 待答案 {questions.length - answered}{usedOcr ? " · 已用 OCR" : ""}</span></div><ol>{questions.slice(0, 3).map((question, index) => <li key={`${question.id}-${index}`}><b>{question.sourceNumber || index + 1}. {question.stem}</b><small>{question.options.map((option) => `${option.label}. ${option.text}`).join("　")}</small></li>)}</ol><p>仅预览前 3 题；答案与文字请在保存后抽查。</p></div>}
-      <div className="document-import-guidance"><strong>识别不理想？</strong><p>先下载提取文字 JSON，交给 AI 整理为红豆题库 JSON，再回到导入页选择生成的 JSON。这通常比在网页内逐段调用 AI 更快。</p><div className="ai-json-actions">{extractedText && <button type="button" onClick={exportForAi}><Download />下载供 AI 整理的 JSON</button>}<button type="button" onClick={async () => { try { await navigator.clipboard.writeText(AI_SOURCE_CONVERSION_PROMPT); setPromptCopied(true); } catch { setError("无法自动复制，请在下方手动选中提示词复制。"); } }}>{promptCopied ? "提示词已复制" : "复制给 AI 的提示词"}</button></div><details><summary>查看完整提示词</summary><p className="ai-json-prompt-text">{AI_SOURCE_CONVERSION_PROMPT}</p></details></div>
+      <div className="document-import-guidance"><strong>导出「供 AI 整理.json」</strong><p>{extractedText.trim() ? "把提取的文字交给自己的 AI，整理成题库或闪卡 JSON。" : "选择 Word / PDF 并开始识别；提取到文字后即可下载。"}本站不会自动发送给 AI。</p><div className="ai-json-actions"><button type="button" disabled={busy || saving || !extractedText.trim()} onClick={exportForAi}><Download />下载供 AI 整理的 JSON</button><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(AI_SOURCE_CONVERSION_PROMPT); setPromptCopied(true); } catch { setError("无法自动复制，请在下方手动选中提示词复制。"); } }}>{promptCopied ? "提示词已复制" : "复制给 AI 的提示词"}</button></div><details><summary>查看完整提示词</summary><p className="ai-json-prompt-text">{AI_SOURCE_CONVERSION_PROMPT}</p></details></div>
       <footer><button type="button" className="ghost-action" disabled={busy || saving} onClick={onClose}>关闭</button>{busy ? <button type="button" onClick={() => controllerRef.current?.abort()}>取消识别</button> : questions.length ? <button type="button" className="primary-action" disabled={saving} onClick={async () => { if (!file) return; setSaving(true); try { await onSave(file.name, questions); onClose(); } catch (caught) { setError(caught instanceof Error ? caught.message : "保存失败，请重试"); } finally { setSaving(false); } }}>{saving ? "正在保存…" : "确认并保存题库"}</button> : <button type="button" className="primary-action" disabled={!file} onClick={() => void recognize()}>开始识别</button>}</footer>
     </section>
   </div>;

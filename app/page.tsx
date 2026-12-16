@@ -69,7 +69,7 @@ import SyncFileList from "./components/SyncFileList";
 import { syncErrorMessage, type SyncFileChange } from "./lib/sync-feedback";
 import { fetchSync } from "./lib/sync-request";
 import { deleteQuestionAndRenumber, insertQuestionAfter, moveQuestionChapter, orderEditedSession, relabelOptions, remapOptionLabels, removeMarkedQuestions, type OptionLabelMap } from "./lib/question-edit";
-import { applyBatchAnswers, pendingAnswerQuestions, type BatchAnswerEntry } from "./lib/batch-answer";
+import { applyBatchAnswers, batchOriginalQuestionNumber, pendingAnswerQuestions, type BatchAnswerEntry } from "./lib/batch-answer";
 import { hasOptionAnnotation, hasQuestionNote, noteImageMarkdown, remapOptionAnnotations } from "./lib/note-annotations";
 import { markdownInlineTokens, readMarkdownTable } from "./lib/markdown-table";
 import { collectNoteExportSections, downloadBankNoteArchive, groupBankNotes, printNotePdf } from "./lib/note-pdf-export";
@@ -2386,7 +2386,7 @@ export default function HomePage() {
       {showAnswerSheet && (
         <AnswerSheet questions={sessionQuestions} examPins={sessionIsExam ? examPins : undefined} progress={displayedProgress} favorites={sessionIsExam ? [] : favorites} favoriteStars={sessionIsExam ? {} : favoriteStars} notes={sessionIsExam && !examFinished ? {} : notes} killed={sessionIsExam ? [] : killedQuestions} answerSelections={displayedAnswerSelections} currentIndex={currentIndex} onBatchAnswers={sessionIsExam ? async () => { setToast("模拟考试内不修改题库答案"); } : saveBatchAnswerEntries} onDeleteKilled={sessionIsExam ? undefined : deleteKilledQuestions} onUpdateKilled={sessionIsExam ? () => { setToast("模拟考试不更改斩题记录"); } : updateKilledQuestions} onJump={(next) => { resetQuestion(next, settings.showAnswerOnReturn); setShowAnswerSheet(false); }} onClose={() => setShowAnswerSheet(false)} />
       )}
-      {flashcardImport && <FlashcardImport onSave={async input => {await saveFlashDeck(input);setView("flashcards");setFlashcardId(null);}} onClose={() => setFlashcardImport(false)} />}
+      {flashcardImport && <FlashcardImport onSave={async input => {await saveFlashDeck(input);setView("flashcards");setFlashcardId(null);}} onClose={() => setFlashcardImport(false)} onExtract={() => { setFlashcardImport(false); setDocumentInitialFile(null); setShowDocumentWorkbench(true); }} />}
       {showImport && (
         <ImportModal
           state={importState}
@@ -2533,7 +2533,6 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
   const [editAuthor, setEditAuthor] = useState("");
   const [editCopyrightNotice, setEditCopyrightNotice] = useState("");
   const [editGroupName, setEditGroupName] = useState("");
-  const [expandedDescriptionIds, setExpandedDescriptionIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [archiveBeforeDelete, setArchiveBeforeDelete] = useState(true);
@@ -2744,10 +2743,6 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
     setEditGroupName(bank.groupName);
   }
 
-  function toggleDescription(id: string) {
-    setExpandedDescriptionIds((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]);
-  }
-
   function exportBankNotes(bank: SavedQuestionBank) {
     const sections = collectNoteExportSections(bank.questions, progress, favorites, notes, favoriteStars, killedQuestions);
     if (sections.length) printNotePdf(bank.name, sections, notes, killedQuestions);
@@ -2777,8 +2772,6 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
         const isActive = bank.id === activeBankId;
         const isEditing = editingId === bank.id;
         const isDeleting = deletingId === bank.id;
-        const descriptionExpanded = expandedDescriptionIds.includes(bank.id);
-        const descriptionIsLong = bank.description.length > 120 || bank.description.includes("\n");
         const pendingAnswerCount = bank.questions.filter((question) => !question.answer.length).length;
         const stats = practiceStats(bank.questions, progress, flashcards ? "all" : typeScope, killedQuestions);
         const completedCount = stats.answered;
@@ -2799,7 +2792,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
             <div><button type="submit" disabled={!editName.trim()}><Check size={15} />保存信息</button><button type="button" onClick={() => setEditingId(null)}><X size={15} />取消</button></div>
           </form> : <><span className="bank-group-chip">{displayGroups.get(bank.id)}</span><h3>{bank.name}</h3><p>{flashcards ? `${bank.questions.length} 张闪卡` : `${bank.questions.length} 道题 · 单选 ${singleCount} · 多选 ${multipleCount}`}</p>
             {(bank.sourceTitle || bank.edition || bank.author || bank.copyrightNotice) && <section className="bank-source-summary"><div><ShieldCheck size={14} /><strong>{[bank.sourceTitle, bank.edition].filter(Boolean).join(" · ") || "来源信息待补充"}</strong></div>{bank.author && <p>作者 / 编者：{bank.author}</p>}{bank.copyrightNotice && <p>版权说明：{bank.copyrightNotice}</p>}</section>}
-            {bank.description && <section className={`bank-description ${descriptionExpanded ? "expanded" : ""}`}><div><span><FileText size={14} />{flashcards ? "闪卡简介" : "题库简介"}</span>{descriptionIsLong && <button type="button" aria-expanded={descriptionExpanded} onClick={() => toggleDescription(bank.id)}>{descriptionExpanded ? "收起" : "展开全文"}<ChevronRight size={14} /></button>}</div><p>{bank.description}</p></section>}
+            {bank.description && <section className="bank-description"><details><summary><span><FileText size={14} />{flashcards ? "闪卡简介" : "题库简介"}</span><span className="bank-description-toggle"><span className="bank-description-more">展开全文</span><span className="bank-description-less">收起</span><ChevronRight size={14} aria-hidden="true" /></span></summary><p>{bank.description}</p></details><p className="bank-description-preview">{bank.description}</p></section>}
             <div className="bank-card-progress" aria-label={`已完成 ${completedCount} 道，共 ${stats.total} 道，进度 ${completionLabel}%`}><div><span>{!flashcards && typeScope === "cases" ? "病例进度" : !flashcards && typeScope === "single" ? "非 X 型进度" : "学习进度"} · {completedCount}/{stats.total}</span><b>{completionLabel}%</b></div><i><b style={{ width: `${completion}%` }} /></i></div>
           </>}
           <p className="bank-import-date">导入日期：{new Date(bank.importedAt).toLocaleDateString("zh-CN")}</p>
@@ -3653,6 +3646,7 @@ function AnswerSheet({ questions, examPins, progress, favorites, favoriteStars, 
 
 function BatchAnswerModal({ questions, onSave, onClose }: { questions: QuizQuestion[]; onSave: (entries: BatchAnswerEntry[]) => Promise<void>; onClose: () => void }) {
   const [lockedQuestions] = useState(() => questions);
+  const sheetNumbers = useMemo(() => new Map(lockedQuestions.map((question, index) => [question.id, index + 1])), [lockedQuestions]);
   const [pendingIds, setPendingIds] = useState(() => pendingAnswerQuestions(lockedQuestions).map((question) => question.id));
   const [offset, setOffset] = useState(0);
   const [jumpValue, setJumpValue] = useState("");
@@ -3693,10 +3687,10 @@ function BatchAnswerModal({ questions, onSave, onClose }: { questions: QuizQuest
     setOffset(index); setError("");
   };
   return <div className="modal-layer batch-answer-layer" onMouseDown={() => !busy && onClose()}><section className="batch-answer-modal" role="dialog" aria-modal="true" aria-label="批量补录答案" onMouseDown={(event) => event.stopPropagation()}>
-    <header><div><span>BATCH ANSWER · 任意起点</span><h2>批量补答案</h2><p>题号与当前答题卡完全一致；可从任意题开始，选中一题或多题即可提交。只显示 A–E，X 型题可多选。</p></div><button onClick={onClose} disabled={busy}><X /></button></header>
+    <header><div><span>BATCH ANSWER · 任意起点</span><h2>批量补答案</h2><p>题号格式：答题卡号 / 原卷号，如 195/01。跳转请输入答题卡号。</p></div><button onClick={onClose} disabled={busy}><X /></button></header>
     <div className="batch-answer-jump"><label htmlFor="batch-answer-start">从答题卡题号开始</label><input id="batch-answer-start" value={jumpValue} onChange={(event) => setJumpValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") jumpToQuestion(); }} placeholder="如 137" /><button type="button" onClick={jumpToQuestion}>跳转</button></div>
     <div className="batch-answer-progress"><span>当前显示第 {offset + 1}–{offset + currentBatch.length} 个待答案题 · 已选 {selectedEntries.length} 题</span><i><b style={{ width: `${Math.round(offset / Math.max(1, pendingIds.length) * 100)}%` }} /></i></div>
-    <div className="batch-answer-list">{currentBatch.map((question) => { const answerSheetNumber = questions.findIndex((item) => item.id === question.id) + 1; return <article key={question.id}><header><b>答题卡第 {answerSheetNumber} 题</b><span>{question.medicalQuestionType || (question.multiple ? "多选题" : "单选题")}</span></header><p>{question.stem}</p><div>{["A", "B", "C", "D", "E"].map((label) => <button key={label} aria-label={`答题卡第 ${answerSheetNumber} 题选择 ${label}`} className={answers[question.id]?.includes(label) ? "active" : ""} onClick={() => toggle(question, label)}><b>{label}</b></button>)}</div></article>; })}</div>
+    <div className="batch-answer-list">{currentBatch.map((question) => { const answerSheetNumber = sheetNumbers.get(question.id) ?? 0; const originalNumber = batchOriginalQuestionNumber(question.sourceNumber); return <article key={question.id}><header><b aria-label={`答题卡第 ${answerSheetNumber} 题${originalNumber ? `，原卷第 ${originalNumber} 题` : ""}`} title={originalNumber ? `答题卡 ${answerSheetNumber} · 原卷 ${originalNumber}` : `答题卡 ${answerSheetNumber}`}>{answerSheetNumber}{originalNumber && <span className="batch-original-number">/{originalNumber}</span>}</b><span>{question.medicalQuestionType || (question.multiple ? "多选题" : "单选题")}</span></header><p>{question.stem}</p><div>{["A", "B", "C", "D", "E"].map((label) => <button key={label} aria-label={`答题卡第 ${answerSheetNumber} 题选择 ${label}`} className={answers[question.id]?.includes(label) ? "active" : ""} onClick={() => toggle(question, label)}><b>{label}</b></button>)}</div></article>; })}</div>
     {error && <p className="batch-answer-error"><AlertCircle size={16} />{error}</p>}<footer><button onClick={onClose} disabled={busy}>稍后再补</button><button className="primary-action" onClick={() => void save()} disabled={!complete || busy}><CheckCircle2 />{busy ? "正在保存…" : `保存已选 ${selectedEntries.length} 题`}</button></footer>
   </section></div>;
 }
@@ -3715,7 +3709,7 @@ function ImportModal({ state, busy, error, dragActive, reports, fileRef, aiSourc
       <div className={`drop-zone ${dragActive ? "drag" : ""}`} onDragOver={(event) => { event.preventDefault(); onDrag(true); }} onDragLeave={() => onDrag(false)} onDrop={(event) => { event.preventDefault(); onDrag(false); const files = Array.from(event.dataTransfer.files); if (files.some((file) => /\.(doc|docx|pdf)$/i.test(file.name))) onDocuments(files.find((file) => /\.(doc|docx|pdf)$/i.test(file.name))); else if (files.length) onFiles(files); }}><span className="upload-art"><Upload /></span><strong>拖入红豆题库 JSON</strong><p>支持多份 .json；Word / PDF 请点击右侧识别工作台。其他文件先交给 AI 整理成标准 JSON。</p><button onClick={() => fileRef.current?.click()} disabled={busy}>{busy ? "正在逐个导入…" : "选择 JSON 文件"}</button><input ref={fileRef} type="file" multiple accept=".json,application/json" hidden onChange={(event) => { const files = Array.from(event.target.files ?? []); if (files.length) onFiles(files); event.currentTarget.value = ""; }} /></div>
       <aside className="import-capability-panel"><button type="button" className="mineru-entry" onClick={onMineru} disabled={busy}><ScanText /><span><strong>MinerU 题库工作台</strong><small>多份 Hybrid JSON 合并、重复页清理、公式排版与一键入库</small></span><ArrowRight /></button><button type="button" className="western306-entry" onClick={on306} disabled={busy}><Target /><span><strong>西综 306 标准化工作台</strong><small>2017 年起 165 题、A/B/X 型、A-D 四选项与答案配套校验</small></span><ArrowRight /></button><button type="button" className="document-entry" onClick={() => onDocuments()} disabled={busy}><FileText /><span><strong>Word / PDF 识别工作台</strong><small>Word 优先；PDF 仅文字提取与 OCR，预览确认后入库</small></span><ArrowRight /></button></aside>
     </div>
-    {(busy || state.progress > 0) && <div className="import-progress"><div><span>{state.phase}</span><b>{state.progress}%</b></div><i><b style={{ width: `${state.progress}%` }} /></i><p>{state.detail}</p>{busy && <button type="button" className="import-cancel" onClick={onCancel}><X />取消当前导入</button>}</div>}{reports.length > 0 && <div className="import-report-list">{reports.map((report) => { const source = aiSourceFiles.find((file) => file.id === report.id); return <div className={report.status} key={report.id}>{report.status === "success" ? <CheckCircle2 /> : report.status === "failed" ? <AlertCircle /> : report.status === "cancelled" ? <X /> : report.status === "ai-ready" ? <FileText /> : <Clock3 />}<span><strong>{report.name}</strong><small>{report.detail}</small></span>{source && <button type="button" onClick={() => onExportAiSource(source)}><Download size={16} />下载 JSON</button>}</div>; })}</div>}{error && <div className="import-error"><AlertCircle />{error}</div>}<div className="ai-json-guide"><div><strong>让外部 AI 规范题库 JSON</strong><p>把工作台导出的“供 AI 整理.json”和以下提示词一起交给 AI，取回标准 JSON 后再导入。</p></div><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(AI_SOURCE_CONVERSION_PROMPT); setPromptCopied(true); } catch { setPromptCopied(false); } }}>{promptCopied ? "已复制" : "复制提示词"}</button><details><summary>查看并手动复制完整提示词</summary><p className="ai-json-prompt-text">{AI_SOURCE_CONVERSION_PROMPT}</p></details></div><FlashcardGuide onImport={onFlashcards} /><p className="privacy-note">JSON 在浏览器本地解析，不会自动调用 AI。Word / PDF 请进入识别工作台；.docx 与 PDF 默认本地提取，旧版 .doc 会临时发送本站服务器内存处理。PDF OCR 效果不佳时，请先制作红豆题库 JSON 再导入。</p></section></div>;
+    {(busy || state.progress > 0) && <div className="import-progress"><div><span>{state.phase}</span><b>{state.progress}%</b></div><i><b style={{ width: `${state.progress}%` }} /></i><p>{state.detail}</p>{busy && <button type="button" className="import-cancel" onClick={onCancel}><X />取消当前导入</button>}</div>}{reports.length > 0 && <div className="import-report-list">{reports.map((report) => { const source = aiSourceFiles.find((file) => file.id === report.id); return <div className={report.status} key={report.id}>{report.status === "success" ? <CheckCircle2 /> : report.status === "failed" ? <AlertCircle /> : report.status === "cancelled" ? <X /> : report.status === "ai-ready" ? <FileText /> : <Clock3 />}<span><strong>{report.name}</strong><small>{report.detail}</small></span>{source && <button type="button" onClick={() => onExportAiSource(source)}><Download size={16} />下载供 AI 整理的 JSON</button>}</div>; })}</div>}{error && <div className="import-error"><AlertCircle />{error}</div>}<div className="ai-json-guide"><div><strong>让外部 AI 规范题库 JSON</strong><p>先在 Word / PDF 工作台开始识别，再下载「供 AI 整理.json」。把文件和提示词一起交给 AI，取回题库 JSON 后导入。</p></div><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(AI_SOURCE_CONVERSION_PROMPT); setPromptCopied(true); } catch { setPromptCopied(false); } }}>{promptCopied ? "已复制" : "复制提示词"}</button><button type="button" className="ai-source-entry" disabled={busy} onClick={() => onDocuments()}><FileText size={16} />前往提取 Word / PDF</button><details><summary>查看完整提示词</summary><p className="ai-json-prompt-text">{AI_SOURCE_CONVERSION_PROMPT}</p></details></div><FlashcardGuide onImport={onFlashcards} onExtract={() => onDocuments()} disabled={busy} /><p className="privacy-note">JSON 在浏览器本地解析，不会自动调用 AI。Word / PDF 请进入识别工作台；.docx 与 PDF 默认本地提取，旧版 .doc 会临时发送本站服务器内存处理。PDF OCR 效果不佳时，请先制作红豆题库 JSON 再导入。</p></section></div>;
 }
 
 function Western306Workbench({ onClose, onSave }: {
