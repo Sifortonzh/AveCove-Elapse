@@ -5,6 +5,7 @@ import { Bell, X } from "lucide-react";
 import { type UiLanguage, uiText } from "../lib/ui-preferences";
 
 const updates = [
+  { version: "v2.7.6.3", at: "2026-12-18T12:49:00+08:00", detail: "AI 解析改为从原题独立作答；记忆题简答，分析题按选项顺序辨析，不受既有答案影响。" },
   { version: "v2.7.6.2", at: "2026-12-16T22:46:00+08:00", detail: "闪卡导入明确供 AI 整理的 JSON 下载入口；补答案同时显示答题卡和原卷题号；修复题库简介展开折叠。" },
   { version: "v2.7.6.1", at: "2026-12-15T23:00:00+08:00", detail: "答题卡图例精简，X 型题题干末尾加【X】，题库分组支持整组折叠、改名与编辑简介。" },
   { version: "v2.7.6", at: "2026-12-06T22:38:00+08:00", detail: "模拟考试单选可点选即跳，抽题优先高星；练习设置新增只做病例。" },

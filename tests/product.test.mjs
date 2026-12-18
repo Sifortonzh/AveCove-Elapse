@@ -1420,7 +1420,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2035,6 +2035,30 @@ test("keeps sync quiet and gives iPhone separate answer confirmation, next navig
   assert.match(styles, /touch-action:manipulation/);
 });
 
+test("primary AI explanation never sees the answer key, past choices or old explanation", async () => {
+  const source = await text("app/lib/ai-explanation.ts");
+  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { independentQuestionContext, buildIndependentExplanation } = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const q = { stem: "例题不包括哪项", sharedStem: "病例信息", medicalQuestionType: "X", multiple: true, options: [{ label: "C", text: "丙" }, { label: "A", text: "甲", note: "PRIVATE_OPTION_NOTE" }, { label: "B", text: "乙" }], answer: ["OLD_ANSWER"], draftAnswer: ["OLD_SELECTION"], explanation: "OLD_EXPLANATION", answerSource: "OLD_SOURCE", notes: "PRIVATE_NOTE", images: [{ dataUrl: "PRIVATE_IMAGE" }] };
+  const safe = independentQuestionContext(q);
+  const blind = buildIndependentExplanation(q);
+  for (const secret of ["OLD_ANSWER","OLD_SELECTION","OLD_EXPLANATION","OLD_SOURCE","PRIVATE_NOTE","PRIVATE_IMAGE","PRIVATE_OPTION_NOTE"]) {
+    assert.doesNotMatch(JSON.stringify(safe), new RegExp(secret));
+    assert.doesNotMatch(blind.prompt, new RegExp(secret));
+  }
+  assert.match(blind.prompt, /共用题干：病例信息/);
+  assert.match(blind.prompt, /原题：例题不包括哪项/);
+  assert.match(blind.prompt, /A\. 甲\nB\. 乙\nC\. 丙/);
+  assert.match(blind.prompt, /本题包含图像/);
+  assert.match(blind.prompt, /直接记忆题/);
+  assert.match(blind.systemPrompt, /独立作答/);
+  assert.equal(buildIndependentExplanation({ ...q, answer: ["OTHER_KEY"], explanation: "OTHER_EXPLANATION" }).prompt, blind.prompt);
+  assert.doesNotMatch(buildIndependentExplanation(q, "companion").prompt, /OLD_ANSWER/);
+  const page = await text("app/page.tsx"), route = await text("app/api/explain/route.ts");
+  assert.match(page, /JSON.stringify\(\{ question: independentQuestionContext\(current\), mode \}\)/);
+  assert.match(route, /const prompt = independent \? independent.prompt/);
+});
+
 test("keeps imported explanations separate and upgrades AI-assisted notes to searchable Markdown", async () => {
   const [page, explainRoute, medicalImport, styles] = await Promise.all([
     text("app/page.tsx"),
@@ -2200,7 +2224,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.2");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.3");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2698,7 +2722,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2759,7 +2783,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2777,7 +2801,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2797,7 +2821,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.2");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);

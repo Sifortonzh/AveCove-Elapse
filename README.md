@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="Version 2.7.6.2" src="https://img.shields.io/badge/version-2.7.6.2-b43d35" />
+    <img alt="Version 2.7.6.3" src="https://img.shields.io/badge/version-2.7.6.3-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.6.2:** Flashcard import explains how to export source text for external AI. Answer entry shows both the answer-sheet and original numbers; bank descriptions expand and collapse.
+> **v2.7.6.3:** AI explanations solve from the original question without seeing the saved answer or learner's selections; recall questions use short memory cues and analytical questions explain options in order.
 >
 > **v2.7.5:** Notes exports include a linked chapter outline; flashcard study sheets separate recall blanks from the answers. Slashed flashcards stay out of review until restored. In-practice search starts in the current bank and can expand to the full library.
 >
