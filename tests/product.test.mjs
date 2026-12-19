@@ -714,6 +714,21 @@ test("labels X stems once without mutating source text and exposes whole-group d
   assert.match(page, /banks\.filter\(bank => displayGroups\.get\(bank\.id\) === previous\)/);
 });
 
+test("groups only adjacent compatible identical-option questions without changing identities or answers", async () => {
+  const output = ts.transpileModule(await text("app/lib/shared-case.ts"), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const { groupIdenticalOptions, declaredSharedStemMembers } = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const make = (id, category = "章一", patch = {}) => ({ id, category, sourceNumber:id, stem:"题目"+id, options:[{label:"A",text:"甲"},{label:"B",text:"乙"},{label:"C",text:"丙"}], answer:["B"], multiple:false, medicalQuestionType:"A1", ...patch });
+  const input = [make("1"), make("2"), make("3","章二"), make("4","章二",{multiple:true}), make("5","章一"), make("6","章一",{sharedStem:"病例",medicalQuestionType:"A3"}), make("7","章三",{options:[{label:"A",text:"正确"},{label:"B",text:"错误"}]}), make("8","章三",{options:[{label:"A",text:"正确"},{label:"B",text:"错误"}]})];
+  const next = groupIdenticalOptions(input);
+  assert.deepEqual(next.map(q=>q.id),input.map(q=>q.id));
+  assert.deepEqual(next.map(q=>q.answer),input.map(q=>q.answer));
+  assert.equal(next[0].medicalQuestionType,"B1");
+  assert.equal(next[0].sharedOptionGroup,next[1].sharedOptionGroup);
+  assert.equal(declaredSharedStemMembers(next[0],next)[0].id,"2");
+  assert.deepEqual(next.slice(2),input.slice(2));
+  assert.deepEqual(groupIdenticalOptions(next),next);
+});
+
 test("split sync isolates bank writes and retries only temporary failures", async () => {
   const route = await text("app/api/sync/route.ts");
   const store = await text("app/lib/server/sync-store.ts");
@@ -1420,7 +1435,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.4");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2038,19 +2053,22 @@ test("keeps sync quiet and gives iPhone separate answer confirmation, next navig
 test("primary AI explanation never sees the answer key, past choices or old explanation", async () => {
   const source = await text("app/lib/ai-explanation.ts");
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const { independentQuestionContext, buildIndependentExplanation } = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const { independentQuestionContext, buildIndependentExplanation, copyableQuestionText } = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
   const q = { stem: "例题不包括哪项", sharedStem: "病例信息", medicalQuestionType: "X", multiple: true, options: [{ label: "C", text: "丙" }, { label: "A", text: "甲", note: "PRIVATE_OPTION_NOTE" }, { label: "B", text: "乙" }], answer: ["OLD_ANSWER"], draftAnswer: ["OLD_SELECTION"], explanation: "OLD_EXPLANATION", answerSource: "OLD_SOURCE", notes: "PRIVATE_NOTE", images: [{ dataUrl: "PRIVATE_IMAGE" }] };
   const safe = independentQuestionContext(q);
   const blind = buildIndependentExplanation(q);
   for (const secret of ["OLD_ANSWER","OLD_SELECTION","OLD_EXPLANATION","OLD_SOURCE","PRIVATE_NOTE","PRIVATE_IMAGE","PRIVATE_OPTION_NOTE"]) {
     assert.doesNotMatch(JSON.stringify(safe), new RegExp(secret));
     assert.doesNotMatch(blind.prompt, new RegExp(secret));
+    assert.doesNotMatch(copyableQuestionText(q), new RegExp(secret));
   }
   assert.match(blind.prompt, /共用题干：病例信息/);
   assert.match(blind.prompt, /原题：例题不包括哪项/);
   assert.match(blind.prompt, /A\. 甲\nB\. 乙\nC\. 丙/);
   assert.match(blind.prompt, /本题包含图像/);
   assert.match(blind.prompt, /直接记忆题/);
+  assert.match(blind.prompt, /英文术语或缩写、专有名词/);
+  assert.match(copyableQuestionText(q), /共用题干：病例信息\n题目：例题不包括哪项\nA\. 甲\nB\. 乙/);
   assert.match(blind.systemPrompt, /独立作答/);
   assert.equal(buildIndependentExplanation({ ...q, answer: ["OTHER_KEY"], explanation: "OTHER_EXPLANATION" }).prompt, blind.prompt);
   assert.doesNotMatch(buildIndependentExplanation(q, "companion").prompt, /OLD_ANSWER/);
@@ -2224,7 +2242,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.3");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.4");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2722,7 +2740,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.4");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2783,7 +2801,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.4");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2801,7 +2819,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.4");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2821,7 +2839,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.3");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.4");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);
@@ -2879,15 +2897,19 @@ test("switching accounts restores their own notes, choices and personal AI witho
   const compiled=ts.transpileModule(fixture,{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
   const {rows,switchLocalLearningAccount}=await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
   rows.set("records",{notes:{q:"甲的笔记"}});rows.set("selections",{q:["A"]});
-  rows.set("bank:b",{id:"b",questions:[{id:"q",stem:"共享题干",explanation:"甲的 AI",explanationSource:"AI"},{id:"s",explanation:"教材",explanationSource:"教材"}]});
+  rows.set("bank:b",{id:"b",questions:[{id:"q",stem:"共享题干",explanation:"甲的 AI",explanationSource:"AI",aiExplanation:"外部 AI"},{id:"s",explanation:"教材",explanationSource:"教材",personalExplanation:"私人原题解析"}]});
   await switchLocalLearningAccount("甲");
   assert.deepEqual((await switchLocalLearningAccount("乙")).records,{});
   assert.equal(rows.get("bank:b").questions[0].explanation,undefined);
   assert.equal(rows.get("bank:b").questions[1].explanation,"教材");
+  assert.equal(rows.get("bank:b").questions[0].aiExplanation,undefined);
+  assert.equal(rows.get("bank:b").questions[1].personalExplanation,undefined);
   rows.set("records",{notes:{q:"乙的笔记"}});rows.set("selections",{q:["B"]});
   const a=await switchLocalLearningAccount("甲");
   assert.deepEqual(a.records,{notes:{q:"甲的笔记"}});assert.deepEqual(a.selections,{q:["A"]});
   assert.equal(rows.get("bank:b").questions[0].explanation,"甲的 AI");
+  assert.equal(rows.get("bank:b").questions[0].aiExplanation,"外部 AI");
+  assert.equal(rows.get("bank:b").questions[1].personalExplanation,"私人原题解析");
   const b=await switchLocalLearningAccount("乙");assert.deepEqual(b.records,{notes:{q:"乙的笔记"}});
   assert.equal(rows.get("bank:b").questions[0].explanation,undefined);
 });

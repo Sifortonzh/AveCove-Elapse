@@ -32,7 +32,7 @@ import { QuestionImages } from "./components/QuestionImages";
 import { ZoomableImage } from "./components/ImagePreview";
 import { extractQuestionFileText, importQuestionFile, QuestionRecognitionError, type ImportUpdate } from "./lib/file-import";
 import { AI_SOURCE_CONVERSION_PROMPT, downloadAiSourcePackage } from "./lib/ai-source-export";
-import { independentQuestionContext } from "./lib/ai-explanation";
+import { copyableQuestionText, independentQuestionContext } from "./lib/ai-explanation";
 import {
   activateQuestionBank, archiveBankNotes, deleteArchivedBankNotes, listArchivedBankNotes, switchLocalLearningAccount, clearActiveBank, createSharedQuestionBankPackage, deleteQuestionBank,
   exportQuestionBankSyncBundle, listQuestionBanks, editQuestionBankGroup, loadQuestionBankGroupDescriptions, loadActiveBank, loadLocalAnswerSelections, loadLocalLearningRecords, loadQuestionBankGroupOrder, loadQuestionBankOrder,
@@ -1364,7 +1364,7 @@ export default function HomePage() {
     setAiMode(mode);
     if (!submitted) return;
     if (mode === "pitfall") return;
-    if (aiTexts[mode]) return;
+    if (aiTexts[mode] || (mode === "summary" && current.aiExplanation?.trim())) return;
     setAiLoading(true);
     try {
       const response = await fetch("/api/explain", {
@@ -1450,13 +1450,39 @@ export default function HomePage() {
   }
 
   async function saveAiAsOriginalExplanation(text: string) {
-    if (!current || current.explanation?.trim() || !text.trim()) return;
+    if (!current || current.explanation?.trim() || current.personalExplanation?.trim() || !text.trim()) return;
     await reviseCurrentQuestion({
       ...current,
       explanation: text.trim(),
       explanationSource: "AI 生成解析 · 手动保存",
     });
     setToast("AI 解析已写入原题解析，并保存到当前题库 ✨");
+  }
+
+  async function saveExternalExplanation(destination: "source" | "ai" | "note", text: string) {
+    if (!current || !submitted || !text.trim()) return;
+    if (destination === "note") {
+      updateNote(appendAiToNote(notes[current.id] ?? "", current, "外部解析", text));
+      setToast("已追加到本题 Markdown 笔记");
+      return;
+    }
+    await draftSaveQueueRef.current;
+    const bank = activeBankId ? await loadQuestionBank(activeBankId) : null;
+    if (activeBankId && !bank) throw new Error("当前题库无法写入，请返回题库后重试");
+    const field = destination === "source" ? "personalExplanation" : "aiExplanation";
+    const patch = (items: QuizQuestion[]) => items.map(q => q.id === current.id ? { ...q, [field]: text.trim() } : q);
+    const saved = await saveQuestionBank({
+      ...(bank ?? { id: `revised-demo-${Date.now()}`, name: `${bankName}（已修订）`, importedAt: new Date().toISOString() }),
+      questions: patch(bank?.questions ?? questions),
+      updatedAt: new Date().toISOString(),
+    }, true);
+    setQuestionBanks(banks => bank ? banks.map(b => b.id === saved.id ? saved : b) : [saved, ...banks]);
+    if (!bank) { setActiveBankId(saved.id); setBankName(saved.name); }
+    setQuestions(saved.questions);
+    setSessionQuestions(items => patch(items));
+    setAiMode(destination === "source" ? "pitfall" : "summary");
+    if (destination === "ai") setAiTexts(value => ({ ...value, summary: text.trim() }));
+    setToast(destination === "source" ? "已保存到原题解析（个人整理，原文保留）" : "已保存到 AI 解析");
   }
 
   function updateImportReport(id: string, patch: Partial<ImportReport>) {
@@ -2366,6 +2392,7 @@ export default function HomePage() {
           onNote={updateNote}
           onAi={askAi}
           onSaveAiExplanation={saveAiAsOriginalExplanation}
+          onSaveExternalExplanation={saveExternalExplanation}
           onComment={addComment}
           onLikeComment={likeComment}
           onReportComment={reportComment}
@@ -3234,6 +3261,7 @@ function QuizView(props: {
   onPrevious: () => void; onNext: () => void; onFavorite: () => void; onAnswerSheet: () => void;
   onSettings: () => void; onNote: (value: string) => void; onAi: (mode: AiMode) => void;
   onSaveAiExplanation: (text: string) => Promise<void>;
+  onSaveExternalExplanation: (destination: "source" | "ai" | "note", text: string) => Promise<void>;
   onComment: (text: string, parentId?: string) => Promise<void>; onLikeComment: (id: string) => Promise<void>;
   onReportComment: (id: string) => Promise<void>; onDeleteComment: (id: string) => Promise<void>;
   onRequireLogin: () => void;
@@ -3254,6 +3282,7 @@ function QuizView(props: {
   const [deleteError, setDeleteError] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [showChapters, setShowChapters] = useState(false);
+  const [externalEditor, setExternalEditor] = useState<{ id: string; copied: boolean } | null>(null);
   const { current, total, selected, excluded, submitted, studyMode, result, favorite, favoriteStars, note, aiMode, aiTexts, aiLoading, examScore } = props;
   const firstOptionClick = useRef<{ questionId: string; label: string; selected: string[]; excluded: boolean } | null>(null);
   const questionNumbers = useMemo(() => compactQuestionNumbers(props.bankQuestions, props.bankName), [props.bankQuestions, props.bankName]);
@@ -3261,7 +3290,9 @@ function QuizView(props: {
   const progress = libraryStats.percent;
   const progressLabel = progress.toFixed(2);
   const answerAvailable = current.answer.length > 0;
-  const stemTypeMarker = questionStemTypeMarker(current);
+  const embeddedX = isXQuestion(current) && /【X】\s*$/.test(current.stem);
+  const stemTypeMarker = embeddedX ? "【X】" : questionStemTypeMarker(current);
+  const displayStem = embeddedX ? current.stem.replace(/【X】\s*$/, "") : current.stem;
   const memorizing = studyMode === "memorize";
   const blind = studyMode === "blind";
   const examActive = Boolean(props.mockExam && !props.examFinished);
@@ -3295,7 +3326,7 @@ function QuizView(props: {
         {props.killed && <div className="killed-question-banner"><Scissors size={18} /><div><strong>本题已斩</strong></div><button onClick={() => props.onUpdateKilled([current.id], false)}>恢复本题</button></div>}
         {current.sharedStem && <section className="shared-medical-stem"><span>{current.medicalQuestionType === "A4" ? "递进病例" : "共用题干"}</span><p><MathText text={current.sharedStem} /></p><QuestionImages images={current.sharedStemImages} label="共用题干图片" /></section>}
         {props.relatedQuestions.length > 1 && <section className="linked-question-group"><header><strong>同组题目</strong></header><div>{props.relatedQuestions.map((question) => <button key={question.id} className={`${question.id === current.id ? "active" : ""} ${props.relatedProgress[question.id] ?? ""}`} onClick={() => props.onOpenRelated(question.id)}><b>{question.sourceNumber}</b><span>{question.stem}</span>{props.relatedProgress[question.id] === "correct" ? <Check size={14} /> : props.relatedProgress[question.id] === "wrong" ? <X size={14} /> : null}</button>)}</div></section>}
-        <article className="question-body"><h1><MathText text={current.stem} />{stemTypeMarker && <span className="question-stem-type">{stemTypeMarker}</span>}</h1><QuestionImages key={current.id} images={current.sourceImages} extraImages={current.images} missing={current.imageSourceMissing || current.imagePending} />{!submitted && !memorizing && <p className="choose-hint option-gesture-hint">{props.instantConfirm ? examActive ? lastExamQuestion ? "单击确认 · 交卷后判分" : "单击确认并下一题" : "单击确认 · 右侧按钮排除" : "单击选择或取消 · 双击排除干扰项"}</p>}<div className="answer-options">{current.options.map((option) => {
+        <article className="question-body"><h1><MathText text={displayStem} />{stemTypeMarker && <span className="question-stem-type">{stemTypeMarker}</span>}</h1><QuestionImages key={current.id} images={current.sourceImages} extraImages={current.images} missing={current.imageSourceMissing || current.imagePending} />{!submitted && !memorizing && <p className="choose-hint option-gesture-hint">{props.instantConfirm ? examActive ? lastExamQuestion ? "单击确认 · 交卷后判分" : "单击确认并下一题" : "单击确认 · 右侧按钮排除" : "单击选择或取消 · 双击排除干扰项"}</p>}<div className="answer-options">{current.options.map((option) => {
           const picked = selected.includes(option.label);
           const ruledOut = excluded.includes(option.label);
           const isAnswer = submitted && current.answer.includes(option.label);
@@ -3303,21 +3334,76 @@ function QuizView(props: {
           return <AnnotatedOption key={`${current.id}-${option.label}`} label={option.label} submitted={submitted} excluded={ruledOut} onExclude={() => props.onExcludeOption(option.label)} note={note} onNote={props.onNote} choice={<button type="button" className={`answer-option ${picked ? "selected" : ""} ${ruledOut ? "excluded" : ""} ${isAnswer ? "correct" : ""} ${isWrong ? "wrong" : ""}`} aria-pressed={picked} title={props.instantConfirm ? "点击即确认此答案" : ruledOut ? "已排除；单击可重新选择，双击取消排除" : "单击选择或取消，双击排除"} onClick={(event) => { if (submitted || event.detail > 1) return; firstOptionClick.current = event.detail === 1 ? { questionId: current.id, label: option.label, selected, excluded: ruledOut } : null; props.onToggleOption(option.label); }} onDoubleClick={props.instantConfirm ? undefined : (event) => { event.preventDefault(); const first = firstOptionClick.current; firstOptionClick.current = null; props.onExcludeOption(option.label, first?.questionId === current.id && first.label === option.label ? first : undefined); }}><span>{option.label}</span><p><MathText text={option.text} /></p>{ruledOut && !submitted ? <em className="answer-state-label excluded-label"><X size={16} />已排除</em> : isAnswer ? <em className="answer-state-label correct-label"><Check size={16} />正确</em> : isWrong ? <em className="answer-state-label wrong-label"><X size={16} />错误</em> : null}</button>}><QuestionImages images={option.sourceImages} extraImages={option.images} label={`${option.label} 选项图片`} /></AnnotatedOption>;
         })}</div></article>
         <div className={`quiz-actions ${blind && !submitted ? "blind-actions" : ""}`}>{blind && !submitted ? <button className="blind-check-action" onClick={props.onSubmit} disabled={!selected.length && !props.mockExam}><Eye size={17} />{props.mockExam ? "交卷评分" : answerAvailable ? "对答案" : "锁定作答"}</button> : <button className="subtle-button" onClick={props.onPrevious}><ChevronLeft size={17} />上一题</button>}{submitted || memorizing || blind ? <button className="primary-action" onClick={props.onNext}>下一题<ChevronRight size={17} /></button> : <button className="primary-action" onClick={props.onSubmit} disabled={!selected.length && !props.mockExam}>{answerAvailable ? t.confirm : "锁定作答"}<ArrowRight size={17} /></button>}</div>
+        {submitted && !examActive && <div className="external-explanation-actions">
+          <button type="button" onClick={async () => {
+            let copied = false;
+            try { await navigator.clipboard.writeText(copyableQuestionText(current)); copied = true; } catch { /* Manual copy is available in the editor. */ }
+            setExternalEditor({ id: current.id, copied });
+          }}><Copy size={15} />复制题目</button>
+          <button type="button" onClick={() => setExternalEditor({ id: current.id, copied: false })}><Pencil size={15} />录入 / 编辑解析</button>
+        </div>}
         {memorizing && answerAvailable && <div className="result-strip memorize-answer"><span><Eye /></span><div><strong>标准答案已展开</strong><p>题库答案：{current.answer.join("、")} · 背题模式不会计入对错记录</p></div><button onClick={() => props.onAi("summary")}><Sparkles size={16} />生成解析</button></div>}
         {!memorizing && submitted && answerAvailable && <div className={`result-strip ${result}`}><span>{result === "correct" ? <CheckCircle2 /> : <AlertCircle />}</span><div><strong>{result === "correct" ? "√ 正确" : "× 错误"}</strong><p>你的答案：{selected.join("、")} · 题库答案：{current.answer.join("、")}</p></div><button onClick={() => props.onAi("summary")}><Sparkles size={16} />生成解析</button></div>}
         {submitted && !answerAvailable && <div className="result-strip pending-answer"><span><Clock3 /></span><div><strong>{memorizing ? "本题暂无标准答案" : "本题选择已锁定，等待答案"}</strong><p>{memorizing ? "导入答案后再使用背题模式，即可直接查看。" : `你的选择：${selected.join("、")} · 导入答案后会自动核对`}</p></div></div>}
-        {submitted && current.explanation && <section className="source-explanation" data-explanation-kind={explanationIsAi ? "ai" : "source"}><header><span>{explanationIsAi ? <BrainCircuit size={17} /> : <FileText size={17} />}</span><div><strong>{explanationIsAi ? "AI 解析" : "原题解析"}</strong><small>{explanationIsAi ? "AI 生成并手动保存 · 不能替代教材原文" : "来自导入文件 · 请结合教材版本核对"}</small></div></header><MarkdownNotePreview value={current.explanation} /><QuestionImages images={current.explanationImages} label="解析图片" /><footer>解析来源：{current.explanationSource || current.answerSource || "导入文件中的答案或解析部分"}</footer></section>}
+        {submitted && (current.personalExplanation || current.explanation) && <section className="source-explanation" data-explanation-kind={current.personalExplanation || explanationIsAi ? "ai" : "source"}><header><span>{current.personalExplanation || explanationIsAi ? <BrainCircuit size={17} /> : <FileText size={17} />}</span><div><strong>{current.personalExplanation ? "原题解析 · 个人整理" : explanationIsAi ? "AI 解析" : "原题解析"}</strong><small>{current.personalExplanation ? "外部解析 · 原文保留" : explanationIsAi ? "AI 生成并手动保存 · 不能替代教材原文" : "来自导入文件 · 请结合教材版本核对"}</small></div></header>{current.personalExplanation ? <MarkdownNotePreview value={current.personalExplanation} /> : current.explanation && <MarkdownNotePreview value={current.explanation} />}<QuestionImages images={current.explanationImages} label="解析图片" /><footer>解析来源：{current.personalExplanation ? "个人保存的外部解析" : current.explanationSource || current.answerSource || "导入文件中的答案或解析部分"}</footer></section>}
         {!memorizing && !submitted && <div className={`mobile-submit-bar ${blind ? "blind" : ""}`}><button onClick={props.onSubmit} disabled={!selected.length && !props.mockExam}>{blind ? <Eye size={18} /> : <CheckCircle2 size={18} />}{props.mockExam ? "交卷评分" : blind && answerAvailable ? "对答案" : answerAvailable ? t.confirm : "锁定作答"}</button><small>{selected.length ? `已选择 ${selected.join("、")}` : blind ? "可先选答案并继续做题" : "选择答案后再确认"}</small></div>}
       </section>
-      <LearningPanel onFlashcard={props.onFlashcard} bankName={props.bankName} onSearchNotes={props.onSearchNotes} current={current} submitted={submitted && answerAvailable} note={note} knownNoteTags={props.knownNoteTags} aiMode={aiMode} aiTexts={aiTexts} aiLoading={aiLoading} account={props.account} comments={props.comments} onNote={props.onNote} onAi={props.onAi} onSaveAiExplanation={props.onSaveAiExplanation} onComment={props.onComment} onLikeComment={props.onLikeComment} onReportComment={props.onReportComment} onDeleteComment={props.onDeleteComment} onRequireLogin={props.onRequireLogin} />
+      <LearningPanel onFlashcard={props.onFlashcard} bankName={props.bankName} onSearchNotes={props.onSearchNotes} current={current} submitted={submitted} note={note} knownNoteTags={props.knownNoteTags} aiMode={aiMode} aiTexts={aiTexts} aiLoading={aiLoading} account={props.account} comments={props.comments} onNote={props.onNote} onAi={props.onAi} onSaveAiExplanation={props.onSaveAiExplanation} onComment={props.onComment} onLikeComment={props.onLikeComment} onReportComment={props.onReportComment} onDeleteComment={props.onDeleteComment} onRequireLogin={props.onRequireLogin} />
     </div>
     <button className={`tablet-quiz-action ${examActive ? "exam-submit-floating" : ""}`} onClick={examActive ? props.onSubmit : submitted || memorizing || blind ? props.onNext : props.onSubmit} disabled={!examActive && !submitted && !memorizing && !blind && !selected.length}>{examActive ? <><CheckCircle2 /><span>交卷评分</span></> : submitted || memorizing || blind ? <><span>下一题</span><ChevronRight /></> : <><CheckCircle2 /><span>确认答案</span></>}</button>
     <nav className="quiz-bottom"><button onClick={props.onPrevious}><ChevronLeft /><span>{t.previous}</span></button><button onClick={props.onAnswerSheet}><ListChecks /><span>{t.answerSheet}</span></button><button className={favorite ? "active" : ""} onClick={props.onFavorite}><Star fill={favorite ? "currentColor" : "none"} /><span>{t.favorites}</span></button><button onClick={props.onMobilePanel}><MessageCircle /><span>{t.learning}</span></button><button onClick={props.onSettings}><Settings2 /><span>{t.settings}</span></button><button className="mobile-next" onClick={props.onNext}><ChevronRight /><span>{lastExamQuestion ? "交卷评分" : t.next}</span></button></nav>
-      {props.mobilePanel && <div className="mobile-learning"><button className="drawer-close" aria-label="关闭学习区" onClick={props.onMobilePanel}><X /></button><LearningPanel onFlashcard={props.onFlashcard} bankName={props.bankName} onSearchNotes={props.onSearchNotes} current={current} submitted={submitted && answerAvailable} note={note} knownNoteTags={props.knownNoteTags} aiMode={aiMode} aiTexts={aiTexts} aiLoading={aiLoading} account={props.account} comments={props.comments} onNote={props.onNote} onAi={props.onAi} onSaveAiExplanation={props.onSaveAiExplanation} onComment={props.onComment} onLikeComment={props.onLikeComment} onReportComment={props.onReportComment} onDeleteComment={props.onDeleteComment} onRequireLogin={props.onRequireLogin} /></div>}
+      {props.mobilePanel && <div className="mobile-learning"><button className="drawer-close" aria-label="关闭学习区" onClick={props.onMobilePanel}><X /></button><LearningPanel onFlashcard={props.onFlashcard} bankName={props.bankName} onSearchNotes={props.onSearchNotes} current={current} submitted={submitted} note={note} knownNoteTags={props.knownNoteTags} aiMode={aiMode} aiTexts={aiTexts} aiLoading={aiLoading} account={props.account} comments={props.comments} onNote={props.onNote} onAi={props.onAi} onSaveAiExplanation={props.onSaveAiExplanation} onComment={props.onComment} onLikeComment={props.onLikeComment} onReportComment={props.onReportComment} onDeleteComment={props.onDeleteComment} onRequireLogin={props.onRequireLogin} /></div>}
       {showChapters && <ChapterDirectory killed={props.killedQuestions} questions={props.bankQuestions} progress={props.chapterProgress} currentQuestionId={current.id} onOpen={props.onOpenQuestion} onClose={() => setShowChapters(false)} />}
       {editingQuestion && <QuestionCorrectionModal question={current} bankQuestions={props.bankQuestions} onSave={props.onEditQuestion} onClose={() => setEditingQuestion(false)} />}
       {addingQuestion && <QuestionCorrectionModal creating question={addingQuestion} onSave={(question) => props.onAddQuestion(current.id, question)} onClose={() => setAddingQuestion(null)} />}
+      {submitted && !examActive && externalEditor?.id === current.id && <ExternalExplanationEditor key={current.id} question={current} copied={externalEditor.copied} generated={aiTexts.summary} onSave={props.onSaveExternalExplanation} onClose={() => setExternalEditor(null)} />}
       {deletingQuestion && <div className="modal-layer question-delete-layer" onMouseDown={() => !deleteBusy && setDeletingQuestion(false)}><section className="question-delete-modal" onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="question-delete-title"><span><Trash2 /></span><div><h2 id="question-delete-title">删除原题号 {current.sourceNumber}？</h2><p>本题及其作答、精选、笔记和斩题记录将删除。</p>{deleteError && <em>{deleteError}</em>}</div><footer><button className="ghost-action" disabled={deleteBusy} onClick={() => setDeletingQuestion(false)}>取消</button><button className="danger-action" disabled={deleteBusy} onClick={async () => { setDeleteBusy(true); setDeleteError(""); try { await props.onDeleteQuestion(current.id); setDeletingQuestion(false); } catch (error) { setDeleteError(error instanceof Error ? error.message : "删除失败，请稍后重试"); } finally { setDeleteBusy(false); } }}><Trash2 />{deleteBusy ? "正在删除…" : "确认删除"}</button></footer></section></div>}
+  </div>;
+}
+
+function ExternalExplanationEditor({ question, copied, generated, onSave, onClose }: {
+  question: QuizQuestion; copied: boolean; generated?: string;
+  onSave: (destination: "source" | "ai" | "note", text: string) => Promise<void>; onClose: () => void;
+}) {
+  const [destination, setDestination] = useState<"source" | "ai" | "note">("ai");
+  const [draft, setDraft] = useState(question.aiExplanation || generated || "");
+  const [preview, setPreview] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copyStatus, setCopyStatus] = useState(copied);
+  const questionText = copyableQuestionText(question);
+  const chooseDestination = (next: "source" | "ai" | "note") => {
+    if (destination === next) return;
+    setDestination(next);
+    setPreview(false);
+    // Keep pasted content when changing its destination; never silently
+    // substitute an existing explanation for newly entered text.
+  };
+  const loadExisting = () => {
+    setDraft(destination === "source" ? question.personalExplanation || question.explanation || ""
+      : destination === "ai" ? question.aiExplanation || generated || "" : "");
+    setPreview(false);
+  };
+  const save = async () => {
+    if (busy || !draft.trim()) return;
+    setBusy(true); setError("");
+    try { await onSave(destination, draft); onClose(); }
+    catch (e) { setError(e instanceof Error ? e.message : "保存失败，请重试"); }
+    finally { setBusy(false); }
+  };
+  return <div className="modal-layer question-edit-layer" onMouseDown={() => !busy && onClose()}>
+    <section role="dialog" aria-modal="true" aria-labelledby="external-explanation-title" className="question-edit-modal external-explanation-modal" onMouseDown={e => e.stopPropagation()}>
+      <header><div><h2 id="external-explanation-title">外部解析 · Markdown</h2><p>{copyStatus ? "题目已复制（不含答案）。发送给外部 AI，返回后粘贴解析。" : "复制无答案题面，或编辑并保存已有解析。"}</p></div><button aria-label="关闭解析编辑" disabled={busy} onClick={onClose}><X /></button></header>
+      <div className="question-edit-scroll external-explanation-scroll">
+        <details open={!copyStatus || undefined}><summary>无答案题面</summary><textarea aria-label="无答案题面" rows={4} readOnly value={questionText} onFocus={e => e.currentTarget.select()}/><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(questionText); setCopyStatus(true); setError(""); } catch { setError("自动复制失败，请长按或选中上方题面复制。"); } }}><Copy size={14}/>{copyStatus ? "再次复制" : "复制题目"}</button></details>
+        <fieldset><legend>保存到</legend><div className="external-destination">{([["source","原题解析"],["ai","AI 解析"],["note","我的笔记"]] as const).map(([id,label]) => <button type="button" key={id} aria-pressed={destination === id} className={destination === id ? "active" : ""} onClick={() => chooseDestination(id)}>{label}</button>)}</div></fieldset>
+        <p className="external-editor-hint">{destination === "source" ? "个人整理会显示在原题解析，保留导入的原文。" : destination === "note" ? "追加至现有笔记，不覆盖已有批注或笔记。" : "保留在本题的 AI 解析，随个人题库同步。"}</p>
+        <div className="external-editor-toolbar"><button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Markdown 编辑</button><button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>预览</button>{destination !== "note" && <button type="button" onClick={loadExisting}>载入已有解析</button>}</div>
+        {preview ? <MarkdownNotePreview value={draft}/> : <textarea aria-label="解析 Markdown 编辑" value={draft} onChange={e => setDraft(e.target.value)} rows={8} placeholder="粘贴外部 AI 的 Markdown 解析…" />}
+        {error && <p role="alert" className="external-editor-error">{error}</p>}
+      </div>
+      <footer><button className="ghost-action" disabled={busy} onClick={onClose}>取消</button><button className="primary-action" disabled={busy || !draft.trim()} onClick={() => void save()}><Check size={16}/>{busy ? "保存中…" : "保存解析"}</button></footer>
+    </section>
   </div>;
 }
 
@@ -3548,8 +3634,8 @@ function LearningPanel({ onFlashcard, bankName, current, submitted, note, onSear
   ];
   const activeMode = modes.find((mode) => mode.id === aiMode);
   const activeModeLabel = activeMode?.displayLabel ?? activeMode?.label ?? "AI 整理";
-  const originalExplanation = current.explanation?.trim() ?? "";
-  const generatedText = aiMode === "pitfall" ? undefined : aiTexts[aiMode];
+  const originalExplanation = current.personalExplanation?.trim() || current.explanation?.trim() || "";
+  const generatedText = aiMode === "pitfall" ? undefined : (aiMode === "summary" ? current.aiExplanation || aiTexts[aiMode] : aiTexts[aiMode]);
   const writableAiText = aiMode === "pitfall" ? originalExplanation : generatedText;
   const writeAiNote = () => {
     if (!writableAiText) return;

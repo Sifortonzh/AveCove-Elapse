@@ -39,6 +39,36 @@ const a3Scope = (q: QuizQuestion) => JSON.stringify([q.category ?? "", q.examYea
 const hasA3Type = (q: QuizQuestion) => /^A3(?:型题?)?$/i.test(String(q.medicalQuestionType ?? "").trim())
   || /^A3(?:型题?)?$/i.test(String(q.questionType ?? "").trim());
 
+// A shared-option block is inferred only from neighboring single-choice
+// questions in one source scope. Do not group generic two-option judgments,
+// cases, image options, multiple-choice questions, or declared groups.
+export function groupIdenticalOptions(items: QuizQuestion[]): QuizQuestion[] {
+  const prefix = "auto-b1:";
+  const normalized = items.map(q => q.sharedOptionGroup?.startsWith(prefix)
+    ? { ...q, sharedOptionGroup: undefined, questionType: "A" as const, medicalQuestionType: "A1" as const } : q);
+  const signature = (q: QuizQuestion) => {
+    if (q.multiple || q.answer.length > 1 || q.flashcardSourceId || q.flashcardAnswer || q.sharedStem || q.sharedStemGroup || q.sharedOptionGroup
+      || !["A1", "A2", "B1"].includes(editableQuestionType(q)) || q.options.length < 3
+      || q.options.some(o => !o.text?.trim() || o.images?.length || o.sourceImages?.length)) return "";
+    const choices = q.options.map(o => [o.label, o.text.normalize("NFC").trim().replace(/\s+/g, " ")]);
+    if (new Set(choices.map(o => o[1])).size !== choices.length) return "";
+    const source = String(q.sourceNumber ?? "").replace(/\d+\s*$/, "").trim();
+    return stableJson([q.category, q.examYear ?? null, q.examProfile ?? null, source, choices]);
+  };
+  const result = normalized.slice();
+  for (let start = 0; start < normalized.length;) {
+    const identity = signature(normalized[start]);
+    let end = start + 1;
+    while (identity && end < normalized.length && signature(normalized[end]) === identity) end++;
+    if (end - start > 1 && new Set(normalized.slice(start, end).map(q => key(q.stem))).size > 1) {
+      const group = `${prefix}${normalized[start].id}`;
+      for (let i = start; i < end; i++) result[i] = { ...normalized[i], questionType: "B", medicalQuestionType: "B1", sharedOptionGroup: group };
+    }
+    start = end;
+  }
+  return result;
+}
+
 export function removeSharedPrefix(stem: string, shared: string): string {
   const prefix = key(shared);
   if (!prefix || !key(stem).startsWith(prefix)) return stem.trim();

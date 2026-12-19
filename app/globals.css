@@ -949,7 +949,21 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 .bank-group-edit-actions{display:flex;justify-content:flex-end;gap:8px}
 .compact-answer-legend{gap:6px 12px;flex-wrap:wrap;margin:10px 0}
 .compact-answer-legend span{gap:3px;white-space:nowrap}
-.question-stem-type{margin-inline-start:.25em;color:var(--bean);white-space:nowrap}
+.question-stem-type{display:inline-block;margin-inline-start:.45em;padding:.06em .3em;border-radius:.24em;background:#a63832;color:#fff;font-size:.78em;line-height:1.35;white-space:nowrap;vertical-align:.08em}
+.dark .question-stem-type{background:#b5433c;color:#fff}
+.external-explanation-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.external-explanation-actions button,.external-explanation-scroll button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:10px;cursor:pointer;font-size:.86rem}
+.external-explanation-modal{width:min(760px,100%)}
+.external-explanation-scroll{display:grid;gap:10px;align-content:start}
+.external-explanation-scroll textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font:inherit;line-height:1.55}
+.external-explanation-scroll details textarea{margin:8px 0}
+.external-explanation-scroll details summary{cursor:pointer;color:var(--muted)}
+.external-explanation-scroll fieldset{padding:0;margin:0;border:0;min-width:0}
+.external-explanation-scroll legend{font-weight:600;margin-bottom:6px}
+.external-destination,.external-editor-toolbar{display:flex;gap:7px;flex-wrap:wrap}
+.external-explanation-scroll button.active,.external-editor-toolbar button[aria-pressed=true]{background:var(--green);color:var(--surface);border-color:var(--green)}
+.external-editor-hint{color:var(--muted);font-size:.8rem;margin:0}
+.external-editor-error{color:var(--bean);margin:0}
 @media (prefers-reduced-motion:reduce){.bank-group-disclosure{transition:none}}
 
 .bank-description details>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;list-style:none;cursor:pointer;color:var(--green);font-weight:700}

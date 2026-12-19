@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.6.3" src="https://img.shields.io/badge/version-2.7.6.3-b43d35" />
+    <img alt="版本 2.7.6.4" src="https://img.shields.io/badge/version-2.7.6.4-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.6.3：** AI 解析从原题独立作答，不参考题库答案和考生选择；记忆题直接给答案与记忆点，分析题按选项顺序辨析。
+> **v2.7.6.4：** 作答后复制无答案题面，外部 Markdown 可回填原题解析、AI 解析或笔记；专业名词逐项辨析，X 型红底，相邻同选项题自动归为 B1。
 >
 > **v2.7.5：** 学习笔记导出带章节大纲；闪卡学习笔记以留白和异色答案呈现。已斩闪卡从复习隐藏，支持恢复；刷题时「查」默认搜本题库，也可切到全库。
 >

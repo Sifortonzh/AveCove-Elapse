@@ -1,6 +1,6 @@
 import type { QuizQuestion } from "./question-parser";
 import { normalizeQuestionBankGroup, suggestQuestionBankGroup } from "./bank-grouping";
-import { groupSharedCases, prepareImportedA3Cases } from "./shared-case";
+import { groupIdenticalOptions, groupSharedCases, prepareImportedA3Cases } from "./shared-case";
 import { isXQuestion } from "./practice-stats";
 import { normalizePavilionRevision, type PavilionRevision } from "./pavilion-revision";
 
@@ -198,10 +198,10 @@ function normalizeBank(input: QuestionBankInput): SavedQuestionBank {
   const id = input.id ?? createBankId();
   const now = new Date().toISOString();
   const name = input.name.trim() || "未命名题库";
-  const questions = groupSharedCases(input.questions.map((question, index) => normalizeQuestion({
+  const questions = groupIdenticalOptions(groupSharedCases(input.questions.map((question, index) => normalizeQuestion({
     ...question,
     id: isNew ? `${id}:${index + 1}` : question.id,
-  }, `${id}:${index + 1}`)));
+  }, `${id}:${index + 1}`))));
   const storedGroupName = normalizeQuestionBankGroup(input.groupName);
   return {
     id,
@@ -279,14 +279,22 @@ export async function switchLocalLearningAccount(owner: string) {
     await writeValues([[LEARNING_OWNER_KEY, owner]], false);
     return { records, selections };
   }
-  const next = await readValue<{ records: unknown; selections: Record<string, string[]>; explanations?: Record<string, Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages">> }>(`learning-account:${owner}`);
+  const next = await readValue<{ records: unknown; selections: Record<string, string[]>; explanations?: Record<string, Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages" | "aiExplanation" | "personalExplanation">> }>(`learning-account:${owner}`);
   const banks = await listQuestionBanks();
-  const explanations: Record<string, Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages">> = {};
+  const explanations: Record<string, Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages" | "aiExplanation" | "personalExplanation">> = {};
   const scopedBanks = banks.map(bank => ({ ...bank, questions: bank.questions.map(question => {
     const base = { ...question };
     if (/AI|手动保存|个人笔记/i.test(question.explanationSource ?? "")) {
       explanations[question.id] = { explanation: question.explanation, explanationSource: question.explanationSource, explanationImages: question.explanationImages };
       delete base.explanation; delete base.explanationSource; delete base.explanationImages;
+    }
+    if (question.aiExplanation !== undefined) {
+      explanations[question.id] = { ...explanations[question.id], aiExplanation: question.aiExplanation };
+      delete base.aiExplanation;
+    }
+    if (question.personalExplanation !== undefined) {
+      explanations[question.id] = { ...explanations[question.id], personalExplanation: question.personalExplanation };
+      delete base.personalExplanation;
     }
     return next?.explanations?.[question.id] ? { ...base, ...next.explanations[question.id] } : base;
   }) }));
@@ -302,7 +310,7 @@ export async function switchLocalLearningAccount(owner: string) {
 export async function archiveBankNotes(bank: SavedQuestionBank, notes: Record<string, string>, favorites: string[]) {
   const owner = await readValue<string>(LEARNING_OWNER_KEY) ?? "guest";
   const selected = new Set(favorites);
-  const questions = bank.questions.filter(q => notes[q.id]?.trim() || selected.has(q.id) || (q.explanation?.trim() && /AI/i.test(q.explanationSource ?? "")));
+  const questions = bank.questions.filter(q => notes[q.id]?.trim() || selected.has(q.id) || q.aiExplanation?.trim() || q.personalExplanation?.trim() || (q.explanation?.trim() && /AI/i.test(q.explanationSource ?? "")));
   const archive: ArchivedBankNotes = { id: bank.id, name: bank.name, archivedAt: new Date().toISOString(), questions,
     notes: Object.fromEntries(questions.filter(q => notes[q.id]).map(q => [q.id, notes[q.id]])) };
   await writeValues([[`note-archive:${owner}:${bank.id}`, archive]], false);

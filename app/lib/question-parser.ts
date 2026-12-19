@@ -24,6 +24,8 @@ export type QuizQuestion = {
   sharedStemGroup?: string;
   sharedOptionGroup?: string;
   explanation?: string;
+  aiExplanation?: string;
+  personalExplanation?: string;
   explanationSource?: string;
   answerSource?: string;
   sourceImages?: QuizImage[];
