@@ -254,12 +254,31 @@ test("SMTP validates missing configuration and selects TLS by port without weake
   assert.equal(smtpConfig(e).tls.minVersion,"TLSv1.2");
 });
 
-test("library cards use two coherent columns only on wide screens", async () => {
+test("library cards use compact three-column rows with safe tablet and phone fallbacks", async () => {
   const css=await text("app/globals.css");
-  assert.match(css,/\.bank-page \.bank-card-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.bank-page \.bank-card-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(css,/\.bank-page \.bank-card\{display:flex;flex-direction:column/);
-  assert.match(css,/@media\(max-width:1099px\)\{\.bank-page \.bank-card-grid\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css,/@media\(max-width:899px\)\{\.bank-page \.bank-card-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/@media\(max-width:619px\)\{\.bank-page \.bank-card-grid\{grid-template-columns:minmax\(0,1fr\)/);
   assert.doesNotMatch(css,/\.bank-card:has\(\.bank-description\)/);
+});
+
+test("exam goal countdown uses Beijing wall time, updates by actual seconds and clamps after the goal", async () => {
+  const output=ts.transpileModule(await text("app/lib/exam-countdown.ts"), {compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
+  const {DEFAULT_EXAM_TARGET, examTargetTimestamp, examCountdownParts}=await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  assert.equal(DEFAULT_EXAM_TARGET,"2027-12-18T08:30");
+  const target=examTargetTimestamp(DEFAULT_EXAM_TARGET);
+  assert.equal(target, Date.parse("2027-12-18T00:30:00Z"));
+  assert.equal(examTargetTimestamp("2027-02-30T08:30"),null);
+  assert.equal(examTargetTimestamp("not a date"),null);
+  assert.deepEqual(examCountdownParts(target,target-90062000),{days:1,hours:1,minutes:1,seconds:2});
+  assert.deepEqual(examCountdownParts(target,target-1),{days:0,hours:0,minutes:0,seconds:1});
+  assert.deepEqual(examCountdownParts(target,target+1),{days:0,hours:0,minutes:0,seconds:0});
+  const page=await text("app/page.tsx"), css=await text("app/home-glass.css"), component=await text("app/components/ExamCountdown.tsx");
+  assert.match(page,/home-topbar"><ExamCountdown/);
+  assert.match(component,/距离打一场漂亮仗还有：/);
+  assert.match(component,/localStorage.setItem\(storageKey, draft\)/);
+  assert.match(css,/\.dark \.exam-goal-unit.seconds/);
 });
 
 test("mock exam grades isolated choices only after submission and preserves source records", async () => {
@@ -1435,7 +1454,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.5");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.6");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2258,7 +2277,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.5");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.6");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2756,7 +2775,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.5");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.6");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2817,7 +2836,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.5");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.6");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2835,7 +2854,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.5");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.6");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2855,7 +2874,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.5");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.6");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);
