@@ -1,5 +1,5 @@
 import type { QuizQuestion } from "./question-parser";
-import { hasOptionAnnotation, readOptionAnnotation } from "./note-annotations";
+import { exportableNoteMarkdown, hasOptionAnnotation, readOptionAnnotation } from "./note-annotations";
 import { markdownInlineTokens, readMarkdownTable } from "./markdown-table";
 
 type Progress = Record<string, "correct" | "wrong">;
@@ -8,6 +8,18 @@ export type NoteExportSection = {
   title: string;
   questions: QuizQuestion[];
 };
+
+export function hasExportableExternalExplanation(question: QuizQuestion) {
+  return Boolean((question.personalExplanation?.trim() && question.personalExplanationExport !== false)
+    || (question.aiExplanation?.trim() && question.aiExplanationExport !== false));
+}
+
+function exportQuestionExplanations(question: QuizQuestion): QuizQuestion {
+  const result = { ...question };
+  if (result.personalExplanationExport === false) delete result.personalExplanation;
+  if (result.aiExplanationExport === false) delete result.aiExplanation;
+  return result;
+}
 
 export function groupBankNotes<Entry extends { bank: { id: string } }>(entries: readonly Entry[]) {
   const groups = new Map<string, { bank: Entry["bank"]; entries: Entry[] }>();
@@ -44,9 +56,10 @@ export function collectNoteExportSections(
     return true;
   });
   const featured = take((question) => favoriteIds.has(question.id));
-  const annotated = take((question) => hasOptionAnnotation(notes[question.id] ?? "")
+  const annotated = take((question) => hasOptionAnnotation(exportableNoteMarkdown(notes[question.id] ?? ""))
+    || hasExportableExternalExplanation(question)
     || Boolean(question.explanation?.trim() && /AI/i.test(question.explanationSource ?? "")));
-  const written = take(question => Boolean(notes[question.id]?.trim()));
+  const written = take(question => Boolean(exportableNoteMarkdown(notes[question.id] ?? "")));
   return [
     { title: "精选题", questions: featured },
     { title: "批注题", questions: annotated },
@@ -115,7 +128,8 @@ export function buildNotePdfHtml(bankName: string, sections: NoteExportSection[]
   });
   const outlineHtml = outline.length ? `<nav class="note-outline" aria-labelledby="note-outline-title"><h2 id="note-outline-title">学习大纲</h2><ol>${outline.map(section => `<li><a href="#${section.id}">${escapeHtml(section.title)}</a> · ${section.questions.length}<ol>${section.chapters.map(chapter => `<li><a href="#${chapter.id}">${escapeHtml(chapter.title)}</a> · ${chapter.questions.length}</li>`).join("")}</ol></li>`).join("")}</ol></nav>` : "";
   const renderQuestion = (question: QuizQuestion) => {
-    const note = notes[question.id] ?? "";
+    question = exportQuestionExplanations(question);
+    const note = exportableNoteMarkdown(notes[question.id] ?? "");
     const optionItems = question.options.map((option) => {
       const annotation = readOptionAnnotation(note, option.label);
       const correct = question.answer.includes(option.label);
@@ -128,11 +142,13 @@ export function buildNotePdfHtml(bankName: string, sections: NoteExportSection[]
       .trim();
     const explanationLabel = /AI/i.test(question.explanationSource ?? "") ? "AI 解析" : "原题解析";
     const noteHtml = noteMarkdownHtml(question.flashcardAnswer ? note.replace(/```elapse-ink\n[^`]+\n```/g, "").trim() : generalNote);
-    const explanationHtml = noteMarkdownHtml(question.explanation ?? "");
+    const explanation = question.personalExplanation || question.explanation || "";
+    const explanationHtml = noteMarkdownHtml(explanation);
+    const aiHtml = noteMarkdownHtml(question.aiExplanation ?? "");
     const cardHtml = question.flashcardAnswer ? noteMarkdownHtml(question.flashcardAnswer) : "";
     const frontHtml = cardHtml ? noteMarkdownHtml(question.stem) : "";
-    const wide = noteHtml.includes("<table>") || explanationHtml.includes("<table>") || cardHtml.includes("<table>") || frontHtml.includes("<table>");
-    return `<article${wide ? ' class="table-question"' : ""}><header><span>${escapeHtml(question.medicalQuestionType || (question.multiple ? "多选题" : "单选题"))}</span><em>${escapeHtml(question.category)} · 原题号 ${escapeHtml(question.sourceNumber)}</em></header>${cardHtml ? `<div class="cloze-front">${frontHtml}</div><div class="cloze-blank" aria-label="回忆答案的留白"></div><div class="cloze-answer"><strong>答案</strong>${cardHtml}</div>` : `<h3>${escapeHtml(question.stem)}</h3><ol>${optionItems}</ol>`}${question.answer.length ? "" : '<p class="answer">答案待补录</p>'}${noteHtml ? `<div class="note"><strong>笔记</strong>${noteHtml}</div>` : ""}${question.explanation && (!question.flashcardAnswer || !question.flashcardAnswer.includes(question.explanation)) ? `<div class="explanation"><strong>${explanationLabel}</strong>${explanationHtml}</div>` : ""}</article>`;
+    const wide = noteHtml.includes("<table>") || explanationHtml.includes("<table>") || aiHtml.includes("<table>") || cardHtml.includes("<table>") || frontHtml.includes("<table>");
+    return `<article${wide ? ' class="table-question"' : ""}><header><span>${escapeHtml(question.medicalQuestionType || (question.multiple ? "多选题" : "单选题"))}</span><em>${escapeHtml(question.category)} · 原题号 ${escapeHtml(question.sourceNumber)}</em></header>${cardHtml ? `<div class="cloze-front">${frontHtml}</div><div class="cloze-blank" aria-label="回忆答案的留白"></div><div class="cloze-answer"><strong>答案</strong>${cardHtml}</div>` : `<h3>${escapeHtml(question.stem)}</h3><ol>${optionItems}</ol>`}${question.answer.length ? "" : '<p class="answer">答案待补录</p>'}${noteHtml ? `<div class="note"><strong>笔记</strong>${noteHtml}</div>` : ""}${explanation && (!question.flashcardAnswer || !question.flashcardAnswer.includes(explanation)) ? `<div class="explanation"><strong>${question.personalExplanation ? "原题解析 · 个人整理" : explanationLabel}</strong>${explanationHtml}</div>` : ""}${aiHtml && question.aiExplanation !== explanation ? `<div class="explanation"><strong>AI 解析</strong>${aiHtml}</div>` : ""}</article>`;
   };
   const body = outline.map(section => `<section><h2 id="${section.id}">${escapeHtml(section.title)} <small>${section.questions.length} 题</small></h2>${section.chapters.map(chapter => `<h3 class="note-chapter-title" id="${chapter.id}">${escapeHtml(chapter.title)}</h3><div class="question-grid">${chapter.questions.map(renderQuestion).join("")}</div>`).join("")}</section>`).join("");
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${escapeHtml(bankName)} · 学习笔记</title><style>@page{size:A4;margin:11mm}*{box-sizing:border-box}body{margin:0;color:#172724;font:9.5pt/1.48 "Times New Roman","Songti SC","STSong","SimSun",serif}main{max-width:100%;margin:auto}.cover{padding:0 0 8mm;border-bottom:2px solid #174b40}.cover h1{margin:0 0 4px;font-size:21pt}.cover p{margin:2px 0;color:#6d7b78}h2{margin:9mm 0 4mm;padding-bottom:4px;border-bottom:1.5px solid #174b40;font-size:15pt;break-after:avoid}.question-grid{columns:2;column-gap:8mm}article{display:inline-block;width:100%;margin:0 0 5mm;padding:0 0 4mm;border-bottom:1px solid #dedbd3;break-inside:avoid;page-break-inside:avoid}article header{display:flex;justify-content:space-between;gap:8px;color:#788682;font-size:7.5pt}article header span{color:#174b40;font-weight:700}article header em{text-align:right}h3{margin:4px 0 5px;font-size:10.5pt;line-height:1.45}ol{margin:0;padding:0;list-style:none;display:grid;gap:2px}li{display:grid;grid-template-columns:18px 1fr;gap:3px;padding:3px 5px;border:1px solid #e1ded6;border-radius:4px}li.correct-option{background:#dceee3;border-color:#5c9679;print-color-adjust:exact;-webkit-print-color-adjust:exact}li b{color:#174b40}li p,li img{grid-column:2;margin:2px 0 0}img{display:block;max-width:100%;max-height:55mm;object-fit:contain}.answer{margin:5px 0 0;color:#a33e35;font-weight:700}.note,.explanation{margin-top:4px;padding:5px 7px;background:#f4f1e9;border-radius:4px}.note p,.explanation p{margin:2px 0}.table-question{column-span:all;display:block;break-inside:auto;page-break-inside:auto}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:8px 0;font-size:9.5pt;line-height:1.6}th,td{border:1px solid #a9b9b3;padding:7px 9px;text-align:left;vertical-align:top;overflow-wrap:anywhere;word-break:normal}thead{display:table-header-group}thead th{background:#e4eee8;color:#174b40}tbody th{width:20%;background:#edf2ee}tr{break-inside:avoid;page-break-inside:avoid}u{text-underline-offset:2px}blockquote{margin:4px 0;padding:3px 8px;border-left:2px solid #799c8d;color:#536a61}pre{white-space:pre-wrap;overflow-wrap:anywhere}h4{margin:7px 0 3px}th,td{-webkit-print-color-adjust:exact;print-color-adjust:exact}code{font-family:monospace;background:#eee;padding:1px 3px}.note-outline{margin-top:6mm;padding:3mm 5mm;border:1px solid #a9b9b3;background:#f8faf9;border-radius:5px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.note-outline h2{margin:0 0 2mm;font-size:13pt}.note-outline ol{display:block;list-style:decimal;padding-left:20px}.note-outline li{display:list-item;padding:1px;border:0}.note-outline a{color:#174b40}.note-chapter-title{font-size:11.5pt;border-left:3px solid #799c8d;padding-left:7px;break-after:avoid}.cloze-front{margin:4px 0;font-weight:700}.cloze-front p{margin:3px 0}.cloze-blank{margin:2px 0 7px;min-height:20px;border-bottom:1px dashed #82968b}.cloze-answer{padding:5px 8px;border:1px solid #d8b6af;border-left:3px solid #993a2c;border-radius:3px;background:#fff0eb;color:#782d24;print-color-adjust:exact;-webkit-print-color-adjust:exact}.cloze-answer strong{color:#792717}.cloze-answer p{margin:2px 0}.cloze-answer th,.cloze-answer td{color:inherit}@media screen{body{padding:clamp(14px,4vw,48px)}main{width:min(100%,1050px)}}@media screen and (max-width:650px){.question-grid{columns:1}}</style></head><body><main><div class="cover"><h1>${escapeHtml(bankName)} · 学习笔记</h1><p>共 ${total} 题。 ${escapeHtml(summary)}</p><p>导出时间：${new Date().toLocaleString("zh-CN")}</p></div>${outlineHtml}${body}</main></body></html>`;
@@ -150,9 +166,9 @@ export function printNotePdf(bankName: string, sections: NoteExportSection[], no
 
 export function buildNoteArchiveHtml(source: { name: string; questions: QuizQuestion[]; notes: Record<string, string> }, killed: readonly string[] = []) {
   const killedIds = new Set(killed);
-  const questions = source.questions.filter(question => !killedIds.has(question.id));
+  const questions = source.questions.filter(question => !killedIds.has(question.id)).map(exportQuestionExplanations);
   const retainedIds = new Set(questions.map(question => question.id));
-  const archive = { ...source, questions, notes: Object.fromEntries(Object.entries(source.notes).filter(([id]) => retainedIds.has(id))) };
+  const archive = { ...source, questions, notes: Object.fromEntries(Object.entries(source.notes).filter(([id]) => retainedIds.has(id)).map(([id, note]) => [id, exportableNoteMarkdown(note)])) };
   let html = buildNotePdfHtml(archive.name, [{title: "题库笔记归档", questions: archive.questions}], archive.notes, [], "本文件可离线打开，保留文字、批注、图片与手绘笔记。");
   const drawings = archive.questions.flatMap(question => {
     const match = archive.notes[question.id]?.match(/```elapse-ink\n([^`]+)\n```/);

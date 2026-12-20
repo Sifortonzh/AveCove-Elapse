@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import Image from "next/image";
 import {
   AlertCircle, ArrowDown, ArrowRight, ArrowUp, BookOpen, Bot, BrainCircuit, Check, CheckCircle2,
@@ -71,9 +71,9 @@ import { syncErrorMessage, type SyncFileChange } from "./lib/sync-feedback";
 import { fetchSync } from "./lib/sync-request";
 import { deleteQuestionAndRenumber, insertQuestionAfter, moveQuestionChapter, orderEditedSession, relabelOptions, remapOptionLabels, removeMarkedQuestions, type OptionLabelMap } from "./lib/question-edit";
 import { applyBatchAnswers, batchOriginalQuestionNumber, pendingAnswerQuestions, type BatchAnswerEntry } from "./lib/batch-answer";
-import { hasOptionAnnotation, hasQuestionNote, noteImageMarkdown, remapOptionAnnotations } from "./lib/note-annotations";
+import { exportableNoteMarkdown, hasOptionAnnotation, hasQuestionNote, hideNoteExportMarkers, markNoteExportBlock, noteImageMarkdown, remapOptionAnnotations } from "./lib/note-annotations";
 import { markdownInlineTokens, readMarkdownTable } from "./lib/markdown-table";
-import { collectNoteExportSections, downloadBankNoteArchive, groupBankNotes, printNotePdf } from "./lib/note-pdf-export";
+import { collectNoteExportSections, downloadBankNoteArchive, groupBankNotes, hasExportableExternalExplanation, printNotePdf } from "./lib/note-pdf-export";
 
 type Progress = Record<string, "correct" | "wrong">;
 type Scope = "all" | "unanswered" | "wrong" | "favorite";
@@ -224,7 +224,7 @@ function appendTagToNote(markdown: string, tag: string, question: QuizQuestion) 
   return `${base}\n\n> 标签：#${clean}\n`;
 }
 
-function appendAiToNote(markdown: string, question: QuizQuestion, modeLabel: string, content: string) {
+function appendAiToNote(markdown: string, question: QuizQuestion, modeLabel: string, content: string, includeInExport?: boolean) {
   const cleanContent = content.trim();
   if (!cleanContent) return markdown;
   const source = noteSource(question);
@@ -236,8 +236,39 @@ function appendAiToNote(markdown: string, question: QuizQuestion, modeLabel: str
     "",
     cleanContent,
   ].join("\n");
+  if (includeInExport !== undefined) {
+    const excluded = markNoteExportBlock(block, false);
+    const next = markNoteExportBlock(block, includeInExport);
+    if (base.includes(excluded)) return base.replace(excluded, next);
+    if (base.includes(block)) return base.replace(block, next);
+    return `${base}\n\n${next}\n`;
+  }
   if (base.includes(block)) return markdown;
   return `${base}\n\n${block}\n`;
+}
+
+// Measure actual wrapped text. The original rows remain a minimum.
+function AutoSizeTextarea({ className, rows = 1, value, ...props }: ComponentPropsWithoutRef<"textarea">) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const element = input.current;
+    if (!element) return;
+    const fit = () => {
+      if (!element.clientWidth) return;
+      element.style.height = "auto";
+      const style = getComputedStyle(element);
+      const border = parseFloat(style.borderTopWidth || "0") + parseFloat(style.borderBottomWidth || "0");
+      element.style.height = `${Math.ceil(element.scrollHeight + border + 1)}px`;
+    };
+    fit();
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== width) { width = element.clientWidth; fit(); }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [value, rows]);
+  return <textarea {...props} ref={input} className={`autosize-textarea ${className ?? ""}`} rows={rows} value={value} />;
 }
 
 function inlineMarkdown(text: string): ReactNode[] {
@@ -254,7 +285,7 @@ function inlineMarkdown(text: string): ReactNode[] {
 }
 
 function MarkdownNotePreview({ value, empty = "还没有可预览的内容。" }: { value: string; empty?: string }) {
-  const lines = value.replace(/```elapse-ink\n[^`]+\n```/g, "✎ 已保存手绘笔记（进入题目查看）").replace(/\r/g, "").split("\n");
+  const lines = hideNoteExportMarkers(value).replace(/```elapse-ink\n[^`]+\n```/g, "✎ 已保存手绘笔记（进入题目查看）").replace(/\r/g, "").split("\n");
   let tableEnd = 0;
   const tableCell = (text: string) => inlineMarkdown(text.replace(/!\[[^\]]*\]\(data:image\/jpeg;base64,[A-Za-z0-9+/=]+\)/g, "📷 笔记图片"));
   const rendered = lines.map((line, index) => {
@@ -1459,10 +1490,10 @@ export default function HomePage() {
     setToast("AI 解析已写入原题解析，并保存到当前题库 ✨");
   }
 
-  async function saveExternalExplanation(destination: "source" | "ai" | "note", text: string) {
+  async function saveExternalExplanation(destination: "source" | "ai" | "note", text: string, includeInExport: boolean) {
     if (!current || !submitted || !text.trim()) return;
     if (destination === "note") {
-      updateNote(appendAiToNote(notes[current.id] ?? "", current, "外部解析", text));
+      updateNote(appendAiToNote(notes[current.id] ?? "", current, "外部解析", text, includeInExport));
       setToast("已追加到本题 Markdown 笔记");
       return;
     }
@@ -1470,7 +1501,8 @@ export default function HomePage() {
     const bank = activeBankId ? await loadQuestionBank(activeBankId) : null;
     if (activeBankId && !bank) throw new Error("当前题库无法写入，请返回题库后重试");
     const field = destination === "source" ? "personalExplanation" : "aiExplanation";
-    const patch = (items: QuizQuestion[]) => items.map(q => q.id === current.id ? { ...q, [field]: text.trim() } : q);
+    const exportField = destination === "source" ? "personalExplanationExport" : "aiExplanationExport";
+    const patch = (items: QuizQuestion[]) => items.map(q => q.id === current.id ? { ...q, [field]: text.trim(), [exportField]: includeInExport } : q);
     const saved = await saveQuestionBank({
       ...(bank ?? { id: `revised-demo-${Date.now()}`, name: `${bankName}（已修订）`, importedAt: new Date().toISOString() }),
       questions: patch(bank?.questions ?? questions),
@@ -2283,7 +2315,7 @@ export default function HomePage() {
           onEnglish={() => switchLearningMode("english")}
         />
       ) : (view === "banks" || view === "flashcards") ? (
-        <QuestionBankPage flashcards={view === "flashcards"} sourceBankNames={sourceBankNames}
+        <QuestionBankPage key={`${account?.id ?? "guest"}:${view}`} visibilityKey={`${account?.id ?? "guest"}:${view}`} flashcards={view === "flashcards"} sourceBankNames={sourceBankNames}
           language={language}
           banks={questionBanks.filter(bank => view === "flashcards" ? isFlashcardBank(bank) : !isFlashcardBank(bank))}
           typeScope={settings.questionTypes}
@@ -2529,7 +2561,8 @@ function reconcileQuestionBankOrder(order: string[], ids: string[]) {
   return [...order.filter((id, index) => available.has(id) && order.indexOf(id) === index), ...ids.filter((id) => !order.includes(id))];
 }
 
-function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, language, banks, activeBankId, progress, favorites, favoriteStars, notes, typeScope, killedQuestions, onHome, onImport, onRequests, onImportAnswers, onSelect, onUpdate, onToggleFeatured, onDelete, onReset }: {
+function QuestionBankPage({ visibilityKey, onGroupSaved, flashcards = false, sourceBankNames, language, banks, activeBankId, progress, favorites, favoriteStars, notes, typeScope, killedQuestions, onHome, onImport, onRequests, onImportAnswers, onSelect, onUpdate, onToggleFeatured, onDelete, onReset }: {
+  visibilityKey: string;
   language: UiLanguage;
   banks: SavedQuestionBank[];
   flashcards?: boolean;
@@ -2572,6 +2605,24 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
   const [sortMode, setSortMode] = useState<QuestionBankSortMode>("imported-desc");
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const [visibilityReady, setVisibilityReady] = useState(false);
+  const visibilityStorageKey = `hongdou-bank-visibility:v1:${visibilityKey}`;
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(visibilityStorageKey) || "{}");
+        const names = (value: unknown) => Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+        setExpandedGroups(names(saved.expanded));
+        setCollapsedGroups(names(saved.collapsed));
+      } catch { /* Corrupt or unavailable preferences must not block the library. */ }
+      setVisibilityReady(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [visibilityStorageKey]);
+  useEffect(() => {
+    if (!visibilityReady) return;
+    try { localStorage.setItem(visibilityStorageKey, JSON.stringify({ expanded: expandedGroups, collapsed: collapsedGroups })); } catch {}
+  }, [expandedGroups, collapsedGroups, visibilityReady, visibilityStorageKey]);
   const [groupVisibleLimit, setGroupVisibleLimit] = useState(6);
   const [draggedGroup, setDraggedGroup] = useState<string | null>(null);
   const [locatedBankId, setLocatedBankId] = useState<string | null>(null);
@@ -2614,14 +2665,17 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
   }, [availableBankIds]);
 
   useEffect(() => {
-    if (!libraryReady || !activeBankId || autoLocatedBank.current === activeBankId) return;
+    if (!libraryReady || !visibilityReady || !activeBankId || autoLocatedBank.current === activeBankId) return;
     const bank = banks.find((entry) => entry.id === activeBankId);
     if (!bank) return;
     const groupName = displayGroups.get(bank.id) || UNGROUPED_BANKS;
+    if (collapsedGroups.includes(groupName)) {
+      autoLocatedBank.current = bank.id;
+      return;
+    }
     let scrollFrame = 0;
     let timeout = 0;
     const frame = window.requestAnimationFrame(() => {
-      setCollapsedGroups((names) => names.filter(name => name !== groupName));
       setExpandedGroups((names) => names.includes(groupName) ? names : [...names, groupName]);
       setLocatedBankId(bank.id);
       autoLocatedBank.current = bank.id;
@@ -2631,7 +2685,7 @@ function QuestionBankPage({ onGroupSaved, flashcards = false, sourceBankNames, l
       timeout = window.setTimeout(() => setLocatedBankId((id) => id === bank.id ? null : id), 2_200);
     });
     return () => { window.cancelAnimationFrame(frame); window.cancelAnimationFrame(scrollFrame); window.clearTimeout(timeout); };
-  }, [activeBankId, banks, displayGroups, libraryReady]);
+  }, [activeBankId, banks, displayGroups, libraryReady, visibilityReady, collapsedGroups]);
 
   useEffect(() => {
     const updateLimit = () => setGroupVisibleLimit(window.matchMedia("(max-width: 700px)").matches ? 3 : window.matchMedia("(max-width: 1100px)").matches ? 4 : 6);
@@ -2988,6 +3042,7 @@ function QuestionBankVaultPage({ targetId, language, banks, account, onImport, o
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [sourceQuery, setSourceQuery] = useState("");
+  const [sourceGroup, setSourceGroup] = useState("");
   const [uploadAnnotation, setUploadAnnotation] = useState("");
   const [editingAnnotation, setEditingAnnotation] = useState<PavilionQuestionBank | null>(null);
   const [uploadRating, setUploadRating] = useState(3);
@@ -3045,6 +3100,13 @@ function QuestionBankVaultPage({ targetId, language, banks, account, onImport, o
     const terms = getSearchTerms(sourceQuery).map(term => term.toLocaleLowerCase("zh-CN"));
     return banks.filter(bank => terms.every(term => [bank.name, bank.groupName, bank.sourceTitle, bank.description].join(" ").toLocaleLowerCase("zh-CN").includes(term)));
   }, [banks, sourceQuery]);
+  const uploadGroups = useMemo(() => [...new Set(banks.map(bank => bank.groupName || UNGROUPED_BANKS))].sort(nameOrder.compare), [banks, nameOrder]);
+  const groupSources = banks.filter(bank => (bank.groupName || UNGROUPED_BANKS) === sourceGroup);
+  const entireGroupSelected = groupSources.length > 0 && groupSources.every(bank => selected.includes(bank.id));
+  function toggleEntireSourceGroup() {
+    const ids = new Set(groupSources.map(bank => bank.id));
+    setSelected(items => entireGroupSelected ? items.filter(id => !ids.has(id)) : [...new Set([...items, ...ids])]);
+  }
 
   function toggleSelected(id: string) {
     setSelected((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
@@ -3055,16 +3117,22 @@ function QuestionBankVaultPage({ targetId, language, banks, account, onImport, o
     const chosen = banks.filter((bank) => selected.includes(bank.id));
     if (!chosen.length || busy) return;
     setBusy(true);
+    const uploaded = new Set<string>();
+    const failures: string[] = [];
     try {
       for (const bank of chosen) {
-        const response = await fetch("/api/pavilion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceBankId: bank.id, package: createSharedQuestionBankPackage(bank), subject: uploadSubject.trim(), annotation: uploadAnnotation.trim(), rating: uploadRating }) });
-        const result = await response.json() as { error?: string };
-        if (!response.ok) throw new Error(result.error ?? `“${bank.name}”上传失败`);
+        try {
+          setMessage(`正在上传 ${uploaded.size + failures.length + 1}/${chosen.length} · ${bank.name}`);
+          const response = await fetch("/api/pavilion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceBankId: bank.id, package: createSharedQuestionBankPackage(bank), subject: uploadSubject.trim(), annotation: uploadAnnotation.trim(), rating: uploadRating }) });
+          const result = await response.json() as { error?: string };
+          if (!response.ok) throw new Error(result.error ?? "上传失败");
+          uploaded.add(bank.id);
+        } catch (error) { failures.push(`${bank.name}：${error instanceof Error ? error.message : "上传失败"}`); }
       }
+      setSelected(items => items.filter(id => !uploaded.has(id)));
       setEntries(await fetchPublicPavilionEntries());
-      setSelected([]);
-      setUploadSubject("");
-      setMessage(`已将 ${chosen.length} 份题库以红豆 JSON 收入藏经阁`);
+      if (!failures.length) setUploadSubject("");
+      setMessage(failures.length ? `成功 ${uploaded.size} 份，失败 ${failures.length} 份（已保留选择）。${failures.join("；")}` : `已将 ${chosen.length} 份题库以红豆 JSON 收入藏经阁`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "题库暂时无法收入藏经阁");
     } finally { setBusy(false); }
@@ -3110,7 +3178,7 @@ function QuestionBankVaultPage({ targetId, language, banks, account, onImport, o
   return <div className="bank-request-page bank-vault-page">
     <header className="bank-page-header"><button className="bank-request-back" onClick={onBack} aria-label={t.back}><ChevronLeft />{t.back}</button><h1 className="bank-request-page-title">{t.vault}</h1><span className="bank-page-header-spacer" /></header>
     <main>
-      <section className="bank-request-compose bank-vault-uploader"><header><div><h2>批量上传题库</h2></div><Upload /></header><label className="bank-vault-source-search"><Search size={18}/><input aria-label="搜索待上传题库" value={sourceQuery} onChange={e=>setSourceQuery(e.target.value)} placeholder="搜索题库名称、分组或来源"/>{sourceQuery&&<button type="button" aria-label="清空待上传搜索" onClick={()=>setSourceQuery("")}><X size={16}/></button>}</label><div className="bank-vault-select-head"><button type="button" onClick={() => setSelected(ids => allSelected ? ids.filter(id => !visibleSources.some(bank => bank.id === id)) : [...new Set([...ids, ...visibleSources.map(bank => bank.id)])])}><CheckCircle2 />{allSelected ? "取消全选" : (sourceQuery.trim() ? "全选搜索结果" : "全选题库")}</button><span>已选择 {selected.length}/{banks.length} · 显示 {visibleSources.length} 份</span></div>{visibleSources.length ? <div className="bank-vault-source-grid">{visibleSources.map((bank) => <button type="button" key={bank.id} className={selected.includes(bank.id) ? "active" : ""} onClick={() => toggleSelected(bank.id)}><i>{selected.includes(bank.id) && <Check />}</i><span><strong>{bank.name}</strong><small>{pavilionSubject(bank.name, bank.groupName, bank.sourceTitle)} · {bank.questions.length} 题</small></span></button>)}</div> : <div className="bank-request-empty"><Database /><strong>{banks.length ? "没有匹配的题库" : "“我的题库”还是空的"}</strong><p>{banks.length ? "换一个关键词试试，已选择的题库会保留。" : "请先导入题库，再批量收入藏经阁。"}</p></div>}<label className="pavilion-subject-editor">上传科目（可选）<input list="pavilion-upload-subjects" maxLength={60} value={uploadSubject} onChange={event => setUploadSubject(event.target.value)} placeholder="留空自动匹配；也可指定同一科目" /><datalist id="pavilion-upload-subjects">{subjectSuggestions.map(subject => <option key={subject} value={subject} />)}</datalist></label><label className="pavilion-rating-editor">🌟 上传者自评<select aria-label="藏经阁上传星级" value={uploadRating} onChange={event => setUploadRating(Number(event.target.value))}>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value} 星 {"★".repeat(value)}</option>)}</select></label><label className="pavilion-annotation-editor">📝 公开备注（可选 · {Array.from(uploadAnnotation).length}/50 字）<textarea aria-label="藏经阁公开批注" value={uploadAnnotation} onChange={event => setUploadAnnotation(Array.from(event.target.value).slice(0, 50).join(""))} rows={2} placeholder="题库特点、版本或使用提醒；请勿填写私人信息" /></label><InfoNotice title="上传说明">所有注册用户均可浏览与下载题库，也能看到备注和自评星级。本次备注应用于所有选中的题库。</InfoNotice><footer><button className="primary-action" onClick={() => void uploadSelected()} disabled={!selected.length || busy}><Upload />{busy ? "正在上传…" : `上传 ${selected.length || ""} 份题库`}</button></footer></section>
+      <section className="bank-request-compose bank-vault-uploader"><header><div><h2>批量上传题库</h2></div><Upload /></header><label className="bank-vault-source-search"><Search size={18}/><input aria-label="搜索待上传题库" value={sourceQuery} onChange={e=>setSourceQuery(e.target.value)} placeholder="搜索题库名称、分组或来源"/>{sourceQuery&&<button type="button" aria-label="清空待上传搜索" onClick={()=>setSourceQuery("")}><X size={16}/></button>}</label><div className="bank-vault-group-picker"><label>按分组选择<select aria-label="选择整个题库分组" value={sourceGroup} disabled={busy} onChange={e=>setSourceGroup(e.target.value)}><option value="">选择一个分组</option>{uploadGroups.map(group=><option key={group} value={group}>{group} · {banks.filter(bank=>(bank.groupName || UNGROUPED_BANKS)===group).length} 份</option>)}</select></label><button type="button" disabled={busy || !groupSources.length} onClick={toggleEntireSourceGroup}>{entireGroupSelected ? "取消整组" : `选择整组${groupSources.length ? `（${groupSources.length}份）` : ""}`}</button></div><div className="bank-vault-select-head"><button type="button" onClick={() => setSelected(ids => allSelected ? ids.filter(id => !visibleSources.some(bank => bank.id === id)) : [...new Set([...ids, ...visibleSources.map(bank => bank.id)])])}><CheckCircle2 />{allSelected ? "取消全选" : (sourceQuery.trim() ? "全选搜索结果" : "全选题库")}</button><span>已选择 {selected.length}/{banks.length} · 显示 {visibleSources.length} 份</span></div>{visibleSources.length ? <div className="bank-vault-source-grid">{visibleSources.map((bank) => <button type="button" key={bank.id} className={selected.includes(bank.id) ? "active" : ""} onClick={() => toggleSelected(bank.id)}><i>{selected.includes(bank.id) && <Check />}</i><span><strong>{bank.name}</strong><small>{pavilionSubject(bank.name, bank.groupName, bank.sourceTitle)} · {bank.questions.length} 题</small></span></button>)}</div> : <div className="bank-request-empty"><Database /><strong>{banks.length ? "没有匹配的题库" : "“我的题库”还是空的"}</strong><p>{banks.length ? "换一个关键词试试，已选择的题库会保留。" : "请先导入题库，再批量收入藏经阁。"}</p></div>}<label className="pavilion-subject-editor">上传科目（可选）<input list="pavilion-upload-subjects" maxLength={60} value={uploadSubject} onChange={event => setUploadSubject(event.target.value)} placeholder="留空自动匹配；也可指定同一科目" /><datalist id="pavilion-upload-subjects">{subjectSuggestions.map(subject => <option key={subject} value={subject} />)}</datalist></label><label className="pavilion-rating-editor">🌟 上传者自评<select aria-label="藏经阁上传星级" value={uploadRating} onChange={event => setUploadRating(Number(event.target.value))}>{[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{value} 星 {"★".repeat(value)}</option>)}</select></label><label className="pavilion-annotation-editor">📝 公开备注（可选 · {Array.from(uploadAnnotation).length}/50 字）<textarea aria-label="藏经阁公开批注" value={uploadAnnotation} onChange={event => setUploadAnnotation(Array.from(event.target.value).slice(0, 50).join(""))} rows={2} placeholder="题库特点、版本或使用提醒；请勿填写私人信息" /></label><InfoNotice title="上传说明">所有注册用户均可浏览与下载题库，也能看到备注和自评星级。本次备注应用于所有选中的题库。</InfoNotice><footer><button className="primary-action" onClick={() => void uploadSelected()} disabled={!selected.length || busy}><Upload />{busy ? "正在上传…" : `上传 ${selected.length || ""} 份题库`}</button></footer></section>
       <section className="bank-request-list">{targetId && <p><a href="#pavilion-publication">查看对应新版</a></p>}<nav className="bank-request-stage-nav" aria-label="按培养阶段筛选藏经阁"><button className={stageFilter === "全部" ? "active" : ""} onClick={() => { setStageFilter("全部"); setSubjectFilter(""); }}>全部</button>{PAVILION_STUDY_STAGES.map((stage) => <button className={stageFilter === stage ? "active" : ""} key={stage} onClick={() => { setStageFilter(stage); setSubjectFilter(""); }}>{stage}</button>)}<button type="button" className="pavilion-search-trigger" aria-label="搜索已收录题库" title="搜索已收录题库" onClick={() => { collectionSearchRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); collectionSearchRef.current?.focus({ preventScroll: true }); }}>🔍</button></nav><header><div><h2>已收录题库 <em>{visibleEntries.length}/{entries.length}</em></h2></div><label className="bank-request-search"><Search size={16} /><input ref={collectionSearchRef} aria-label="搜索藏经阁" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题库或科目" /></label></header>{account && subjects.length > 0 && <label className="pavilion-subject-filter"><span>科目</span><select aria-label="按科目筛选藏经阁" value={subjects.includes(subjectFilter) ? subjectFilter : ""} onChange={event => setSubjectFilter(event.target.value)}><option value="">全部科目</option>{subjects.map(subject => <option key={subject} value={subject}>{subject}</option>)}</select></label>}{!account ? <div className="bank-request-empty"><UserRound /><strong>登录后查看公共藏经阁</strong><button className="primary-action" onClick={onRequireLogin}>登录 / 注册</button></div> : visibleEntries.length ? <div className="bank-group-list pavilion-subject-groups">{groups.map(([subject, items]) => <details className="bank-group-section pavilion-subject-group" key={subject} open><summary><strong>{subject}</strong><small>{items.length} 份</small></summary><div className="bank-request-grid bank-vault-grid">{items.map((entry) => <article key={entry.id} id={entry.id === targetId ? "pavilion-publication" : undefined} tabIndex={entry.id === targetId ? -1 : undefined} className={entry.flashcards ? "flashcard-pavilion" : ""}><header><div className="pavilion-meta"><span>{entry.studyStage}</span><em>{entry.uploaderNickname || "共享"}{entry.own ? " · 我的上传" : ""}</em></div>{entry.own && <button type="button" className="pavilion-note-edit" title="编辑备注与星级" aria-label={`编辑 ${entry.name} 的备注与星级`} onClick={() => setEditingAnnotation(entry)}><Pencil size={16} /></button>}</header><h3>{entry.flashcards ? "⚡ " : ""}{entry.name}</h3><p className="bank-request-subject">{entry.groupName || "未分组"} · 总题 {entry.questionCount} / 单选 {entry.singleCount ?? "—"} / X {entry.multipleCount ?? "—"}</p><p className="pavilion-rating-display" aria-label={entry.rating ? `上传者自评 ${entry.rating} 星` : "尚未评星"}>{entry.rating ? `${"★".repeat(entry.rating)}${"☆".repeat(5 - entry.rating)} · 上传者自评` : "尚未评星"}</p>{entry.annotation && <p className="pavilion-public-annotation">📝 {entry.annotation}</p>}<small>更新于 {new Date(entry.uploadedAt).toLocaleString("zh-CN")}</small><footer><button className="pavilion-import-button" disabled={Boolean(importingId)} onClick={() => void importEntry(entry)}><Import />{importingId === entry.id ? "正在导入…" : (targetId === entry.id ? "导入新版（保留记录）" : entry.flashcards ? "导入闪卡库" : "导入我的题库")}</button><div className="pavilion-file-actions"><button onClick={() => void downloadEntry(entry)}><Download />下载 JSON</button>{entry.own && <button className="danger" aria-label={`移出 ${entry.name}`} title="移出藏经阁" onClick={() => void removeEntry(entry.id)}><Trash2 />删除</button>}</div></footer></article>)}</div></details>)}</div> : <div className="bank-request-empty"><Library /><strong>{entries.length ? "当前筛选没有题库" : "藏经阁里还没有题库"}</strong></div>}</section>
     </main>{editingAnnotation && <PavilionAnnotationDialog entry={editingAnnotation} onClose={() => setEditingAnnotation(null)} onSave={changes => {
       setEntries(items => items.map(item => item.id === editingAnnotation.id ? { ...item, ...changes } : item));
@@ -3261,7 +3329,7 @@ function QuizView(props: {
   onPrevious: () => void; onNext: () => void; onFavorite: () => void; onAnswerSheet: () => void;
   onSettings: () => void; onNote: (value: string) => void; onAi: (mode: AiMode) => void;
   onSaveAiExplanation: (text: string) => Promise<void>;
-  onSaveExternalExplanation: (destination: "source" | "ai" | "note", text: string) => Promise<void>;
+  onSaveExternalExplanation: (destination: "source" | "ai" | "note", text: string, includeInExport: boolean) => Promise<void>;
   onComment: (text: string, parentId?: string) => Promise<void>; onLikeComment: (id: string) => Promise<void>;
   onReportComment: (id: string) => Promise<void>; onDeleteComment: (id: string) => Promise<void>;
   onRequireLogin: () => void;
@@ -3325,7 +3393,7 @@ function QuizView(props: {
         <div className="question-topline"><div><span className={`question-kind ${current.multiple ? "multi" : ""}`}>{questionKind}</span><span className="question-number" title={currentNumber?.details ?? `原题号 ${current.sourceNumber}`} aria-label={currentNumber?.details ?? `原题号 ${current.sourceNumber}`}>{currentNumber?.label ?? current.sourceNumber}</span></div><div className="question-top-actions"><button className="question-add-trigger" onClick={beginAddingQuestion} aria-label="新增题目"><Plus size={16} />增</button><button className="question-delete-trigger" onClick={() => { setDeleteError(""); setDeletingQuestion(true); }} aria-label="删除题目"><Trash2 size={16} />删</button><button className="question-edit-trigger" onClick={() => setEditingQuestion(true)} aria-label="纠错编辑"><Pencil size={16} />改</button><button className="question-search-trigger" onClick={props.onSearch} aria-label="搜索题目"><Search size={16} />查</button><button className={`question-kill-trigger ${props.killed ? "active" : ""}`} onClick={() => props.onUpdateKilled([current.id], !props.killed)} aria-label={props.killed ? "本题已斩" : "斩题"}><Scissors size={16} />斩</button><button className="question-flash-trigger" onClick={() => props.onFlashcard()} title="将正确答案制成闪卡">⚡ 闪</button><button className={favorite ? "favorite active" : "favorite"} onClick={props.onFavorite}><Star size={17} fill={favorite ? "currentColor" : "none"} />{favorite ? `精选 ★${favoriteStars}` : "精选"}</button></div></div>
         {props.killed && <div className="killed-question-banner"><Scissors size={18} /><div><strong>本题已斩</strong></div><button onClick={() => props.onUpdateKilled([current.id], false)}>恢复本题</button></div>}
         {current.sharedStem && <section className="shared-medical-stem"><span>{current.medicalQuestionType === "A4" ? "递进病例" : "共用题干"}</span><p><MathText text={current.sharedStem} /></p><QuestionImages images={current.sharedStemImages} label="共用题干图片" /></section>}
-        {props.relatedQuestions.length > 1 && <section className="linked-question-group"><header><strong>同组题目</strong></header><div>{props.relatedQuestions.map((question) => <button key={question.id} className={`${question.id === current.id ? "active" : ""} ${props.relatedProgress[question.id] ?? ""}`} onClick={() => props.onOpenRelated(question.id)}><b>{question.sourceNumber}</b><span>{question.stem}</span>{props.relatedProgress[question.id] === "correct" ? <Check size={14} /> : props.relatedProgress[question.id] === "wrong" ? <X size={14} /> : null}</button>)}</div></section>}
+        {props.relatedQuestions.length > 1 && <section className="linked-question-group"><header><strong>同组题目</strong></header><div>{props.relatedQuestions.map((question) => <button key={question.id} className={`${question.id === current.id ? "active" : ""} ${props.relatedProgress[question.id] ?? ""}`} onClick={() => props.onOpenRelated(question.id)}><b title={`原题号 ${question.sourceNumber}`}>{questionNumbers.get(question.id)?.label ?? question.sourceNumber}</b><span>{question.stem}</span>{props.relatedProgress[question.id] === "correct" ? <Check size={14} /> : props.relatedProgress[question.id] === "wrong" ? <X size={14} /> : null}</button>)}</div></section>}
         <article className="question-body"><h1><MathText text={displayStem} />{stemTypeMarker && <span className="question-stem-type">{stemTypeMarker}</span>}</h1><QuestionImages key={current.id} images={current.sourceImages} extraImages={current.images} missing={current.imageSourceMissing || current.imagePending} />{!submitted && !memorizing && <p className="choose-hint option-gesture-hint">{props.instantConfirm ? examActive ? lastExamQuestion ? "单击确认 · 交卷后判分" : "单击确认并下一题" : "单击确认 · 右侧按钮排除" : "单击选择或取消 · 双击排除干扰项"}</p>}<div className="answer-options">{current.options.map((option) => {
           const picked = selected.includes(option.label);
           const ruledOut = excluded.includes(option.label);
@@ -3363,10 +3431,11 @@ function QuizView(props: {
 
 function ExternalExplanationEditor({ question, copied, generated, onSave, onClose }: {
   question: QuizQuestion; copied: boolean; generated?: string;
-  onSave: (destination: "source" | "ai" | "note", text: string) => Promise<void>; onClose: () => void;
+  onSave: (destination: "source" | "ai" | "note", text: string, includeInExport: boolean) => Promise<void>; onClose: () => void;
 }) {
   const [destination, setDestination] = useState<"source" | "ai" | "note">("ai");
   const [draft, setDraft] = useState(question.aiExplanation || generated || "");
+  const [includeInExport, setIncludeInExport] = useState(question.aiExplanationExport !== false);
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -3375,6 +3444,7 @@ function ExternalExplanationEditor({ question, copied, generated, onSave, onClos
   const chooseDestination = (next: "source" | "ai" | "note") => {
     if (destination === next) return;
     setDestination(next);
+    setIncludeInExport(next === "source" ? question.personalExplanationExport !== false : next === "ai" ? question.aiExplanationExport !== false : true);
     setPreview(false);
     // Keep pasted content when changing its destination; never silently
     // substitute an existing explanation for newly entered text.
@@ -3387,7 +3457,7 @@ function ExternalExplanationEditor({ question, copied, generated, onSave, onClos
   const save = async () => {
     if (busy || !draft.trim()) return;
     setBusy(true); setError("");
-    try { await onSave(destination, draft); onClose(); }
+    try { await onSave(destination, draft, includeInExport); onClose(); }
     catch (e) { setError(e instanceof Error ? e.message : "保存失败，请重试"); }
     finally { setBusy(false); }
   };
@@ -3395,11 +3465,12 @@ function ExternalExplanationEditor({ question, copied, generated, onSave, onClos
     <section role="dialog" aria-modal="true" aria-labelledby="external-explanation-title" className="question-edit-modal external-explanation-modal" onMouseDown={e => e.stopPropagation()}>
       <header><div><h2 id="external-explanation-title">外部解析 · Markdown</h2><p>{copyStatus ? "题目已复制（不含答案）。发送给外部 AI，返回后粘贴解析。" : "复制无答案题面，或编辑并保存已有解析。"}</p></div><button aria-label="关闭解析编辑" disabled={busy} onClick={onClose}><X /></button></header>
       <div className="question-edit-scroll external-explanation-scroll">
-        <details open={!copyStatus || undefined}><summary>无答案题面</summary><textarea aria-label="无答案题面" rows={4} readOnly value={questionText} onFocus={e => e.currentTarget.select()}/><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(questionText); setCopyStatus(true); setError(""); } catch { setError("自动复制失败，请长按或选中上方题面复制。"); } }}><Copy size={14}/>{copyStatus ? "再次复制" : "复制题目"}</button></details>
+        <details open={!copyStatus || undefined}><summary>无答案题面</summary><AutoSizeTextarea aria-label="无答案题面" rows={4} readOnly value={questionText} onFocus={e => e.currentTarget.select()}/><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(questionText); setCopyStatus(true); setError(""); } catch { setError("自动复制失败，请长按或选中上方题面复制。"); } }}><Copy size={14}/>{copyStatus ? "再次复制" : "复制题目"}</button></details>
         <fieldset><legend>保存到</legend><div className="external-destination">{([["source","原题解析"],["ai","AI 解析"],["note","我的笔记"]] as const).map(([id,label]) => <button type="button" key={id} aria-pressed={destination === id} className={destination === id ? "active" : ""} onClick={() => chooseDestination(id)}>{label}</button>)}</div></fieldset>
         <p className="external-editor-hint">{destination === "source" ? "个人整理会显示在原题解析，保留导入的原文。" : destination === "note" ? "追加至现有笔记，不覆盖已有批注或笔记。" : "保留在本题的 AI 解析，随个人题库同步。"}</p>
         <div className="external-editor-toolbar"><button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Markdown 编辑</button><button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>预览</button>{destination !== "note" && <button type="button" onClick={loadExisting}>载入已有解析</button>}</div>
-        {preview ? <MarkdownNotePreview value={draft}/> : <textarea aria-label="解析 Markdown 编辑" value={draft} onChange={e => setDraft(e.target.value)} rows={8} placeholder="粘贴外部 AI 的 Markdown 解析…" />}
+        {preview ? <MarkdownNotePreview value={draft}/> : <AutoSizeTextarea aria-label="解析 Markdown 编辑" value={draft} onChange={e => setDraft(e.target.value)} rows={8} placeholder="粘贴外部 AI 的 Markdown 解析…" />}
+        <label className="external-export-choice"><input type="checkbox" checked={includeInExport} onChange={e=>setIncludeInExport(e.target.checked)}/>学习笔记导出时包含这份解析</label>
         {error && <p role="alert" className="external-editor-error">{error}</p>}
       </div>
       <footer><button className="ghost-action" disabled={busy} onClick={onClose}>取消</button><button className="primary-action" disabled={busy || !draft.trim()} onClick={() => void save()}><Check size={16}/>{busy ? "保存中…" : "保存解析"}</button></footer>
@@ -3584,12 +3655,12 @@ function QuestionCorrectionModal({ question, bankQuestions = [], creating = fals
       <div className="question-edit-scroll">
         <section className="question-type-edit-section"><header><strong>医学题型</strong></header><div>{medicalTypes.map((type) => <button key={type} className={medicalType === type ? "active" : ""} aria-pressed={medicalType === type} onClick={() => changeMedicalType(type)}><b>{type}</b></button>)}</div></section>
         <label className="question-edit-field"><span>移动到章节</span><select aria-label="移动到章节" value={category} onChange={event => setCategory(event.target.value)}>{[...new Set([question.category, ...bankQuestions.map(q => q.category)])].map(c => <option key={c} value={c}>{c}</option>)}</select></label>
-        {separateStem && <section className="shared-case-editor"><label className="question-edit-field"><span>共用题干</span><textarea aria-label="共用题干" value={sharedStem} rows={4} onChange={event => setSharedStem(event.target.value)} /></label>{sharedCase && !sharedStem.trim() && <button type="button" className="ghost-action" onClick={() => { setSharedStem(stem); setStem(""); }}>将现有题干移到共用题干 📋</button>}</section>}
-        <label className="question-edit-field"><span>{separateStem ? `小题 ${question.sourceNumber} · 单独问题` : "题干"}</span><textarea aria-label={separateStem ? "当前小题问题" : "题干"} value={stem} rows={separateStem ? 2 : 4} onChange={(event) => setStem(event.target.value)} /></label>
-        {sharedCase && <section className="shared-case-children"><header><strong>同组小题 · {siblings.length + 1} 题</strong>{!creating && nextChild && <button type="button" className="ghost-action" onClick={() => setAddedChildren(ids => [...ids, nextChild.id])}>＋ 加入后一题 {nextChild.sourceNumber}</button>}</header>{siblings.map(q => <label key={q.id} className="question-edit-field"><span>小题 {q.sourceNumber} · 单独问题{addedChildren.includes(q.id) && <button type="button" onClick={() => setAddedChildren(ids => ids.filter(id => id !== q.id))}>移出</button>}</span><textarea aria-label={`小题 ${q.sourceNumber} 的问题`} rows={2} value={childStem(q)} onChange={event => setChildStems(values => ({ ...values, [q.id]: event.target.value }))} /></label>)}</section>}
-        <section className="option-edit-section"><div><span><strong>题目选项</strong></span><button className="add-option-button" onClick={addOption} disabled={options.length >= 7}>＋ 添加选项</button></div>{options.map((option, index) => <label key={`${option.label}-${index}`}><b>{option.label}</b><textarea aria-label={`选项 ${option.label}`} rows={1} value={option.text} onChange={(event) => setOptions((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} /><span className="option-edit-tools"><button type="button" onClick={() => moveOption(index, -1)} title={`上移选项 ${option.label}`} aria-label={`上移选项 ${option.label}`} disabled={index === 0 || busy}><ArrowUp size={15} /></button><button type="button" onClick={() => moveOption(index, 1)} title={`下移选项 ${option.label}`} aria-label={`下移选项 ${option.label}`} disabled={index === options.length - 1 || busy}><ArrowDown size={15} /></button><button type="button" onClick={() => clearOption(index)} title={`清空 ${option.label} 选项内容`} aria-label={`清空 ${option.label} 选项内容`}><RotateCcw size={15} /></button><button type="button" onClick={() => void cutOption(index)} title={`剪切 ${option.label} 选项内容`} aria-label={`剪切 ${option.label} 选项内容`} disabled={!option.text}><Scissors size={15} /></button><button className="remove-option-button" onClick={() => removeOption(index)} disabled={options.length <= 2} aria-label={`删除 ${option.label} 选项`}><Trash2 size={16} /></button></span></label>)}</section>
+        {separateStem && <section className="shared-case-editor"><label className="question-edit-field"><span>共用题干</span><AutoSizeTextarea aria-label="共用题干" value={sharedStem} rows={4} onChange={event => setSharedStem(event.target.value)} /></label>{sharedCase && !sharedStem.trim() && <button type="button" className="ghost-action" onClick={() => { setSharedStem(stem); setStem(""); }}>将现有题干移到共用题干 📋</button>}</section>}
+        <label className="question-edit-field"><span>{separateStem ? `小题 ${question.sourceNumber} · 单独问题` : "题干"}</span><AutoSizeTextarea aria-label={separateStem ? "当前小题问题" : "题干"} value={stem} rows={separateStem ? 2 : 4} onChange={(event) => setStem(event.target.value)} /></label>
+        {sharedCase && <section className="shared-case-children"><header><strong>同组小题 · {siblings.length + 1} 题</strong>{!creating && nextChild && <button type="button" className="ghost-action" onClick={() => setAddedChildren(ids => [...ids, nextChild.id])}>＋ 加入后一题 {nextChild.sourceNumber}</button>}</header>{siblings.map(q => <label key={q.id} className="question-edit-field"><span>小题 {q.sourceNumber} · 单独问题{addedChildren.includes(q.id) && <button type="button" onClick={() => setAddedChildren(ids => ids.filter(id => id !== q.id))}>移出</button>}</span><AutoSizeTextarea aria-label={`小题 ${q.sourceNumber} 的问题`} rows={2} value={childStem(q)} onChange={event => setChildStems(values => ({ ...values, [q.id]: event.target.value }))} /></label>)}</section>}
+        <section className="option-edit-section"><div><span><strong>题目选项</strong></span><button className="add-option-button" onClick={addOption} disabled={options.length >= 7}>＋ 添加选项</button></div>{options.map((option, index) => <label key={`${option.label}-${index}`}><b>{option.label}</b><AutoSizeTextarea aria-label={`选项 ${option.label}`} rows={1} value={option.text} onChange={(event) => setOptions((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} /><span className="option-edit-tools"><button type="button" onClick={() => moveOption(index, -1)} title={`上移选项 ${option.label}`} aria-label={`上移选项 ${option.label}`} disabled={index === 0 || busy}><ArrowUp size={15} /></button><button type="button" onClick={() => moveOption(index, 1)} title={`下移选项 ${option.label}`} aria-label={`下移选项 ${option.label}`} disabled={index === options.length - 1 || busy}><ArrowDown size={15} /></button><button type="button" onClick={() => clearOption(index)} title={`清空 ${option.label} 选项内容`} aria-label={`清空 ${option.label} 选项内容`}><RotateCcw size={15} /></button><button type="button" onClick={() => void cutOption(index)} title={`剪切 ${option.label} 选项内容`} aria-label={`剪切 ${option.label} 选项内容`} disabled={!option.text}><Scissors size={15} /></button><button className="remove-option-button" onClick={() => removeOption(index)} disabled={options.length <= 2} aria-label={`删除 ${option.label} 选项`}><Trash2 size={16} /></button></span></label>)}</section>
         <section className={`answer-edit-section ${answerVisible ? "revealed" : "concealed"}`}><header><div><strong>标准答案</strong></div></header>{answerVisible ? <div className="answer-edit-choices">{options.map((option) => <button key={option.label} className={answer.includes(option.label) ? "active" : ""} onClick={() => toggleAnswer(option.label)} aria-pressed={answer.includes(option.label)}><i>{answer.includes(option.label) && <Check size={15} />}</i><b>{option.label}</b><span>{option.text || "待补充选项文字"}</span></button>)}</div> : <div className="answer-edit-mask"><div className="answer-blur-preview" aria-hidden="true">{options.slice(0, 4).map((option) => <span key={option.label}><i /><b>{option.label}</b><em>{option.text}</em></span>)}</div><div className="answer-reveal-panel"><button onClick={() => setAnswerVisible(true)}><Eye size={17} />显示并修订答案</button></div></div>}</section>
-        <label className="question-edit-field explanation-edit-field"><span>原题解析（可选）</span><textarea value={explanation} rows={4} onChange={(event) => setExplanation(event.target.value)} /></label>
+        <label className="question-edit-field explanation-edit-field"><span>原题解析（可选）</span><AutoSizeTextarea value={explanation} rows={4} onChange={(event) => setExplanation(event.target.value)} /></label>
         {!creating && answerChanged && <div className="answer-revision-warning"><AlertCircle /><strong>请核对新答案再保存。</strong></div>}
         {error && <p className="question-edit-error"><AlertCircle size={17} />{error}</p>}
       </div>
@@ -4064,7 +4135,7 @@ function NotesPage({ language, killedQuestions, archives, onDeleteArchive, banks
   const [tagError, setTagError] = useState("");
   const allEntries = useMemo(() => banks.flatMap((bank) => bank.questions.flatMap((question) => {
     const markdown = notes[question.id]?.trim() ?? "";
-    return markdown ? [{ bank, question, markdown, tags: parseNoteTags(markdown) }] : [];
+    return markdown || hasExportableExternalExplanation(question) ? [{ bank, question, markdown, tags: parseNoteTags(markdown) }] : [];
   })), [banks, notes]);
   const tagCounts = useMemo(() => {
     const counts = new Map<string, number>(tagCatalog.map(tag => [tag, 0]));
@@ -4086,7 +4157,7 @@ function NotesPage({ language, killedQuestions, archives, onDeleteArchive, banks
   const visibleBankNotes = useMemo(() => groupBankNotes(entries), [entries]);
   const allBankNotes = useMemo(() => {
     const excluded = new Set(killedQuestions);
-    return new Map(groupBankNotes(allEntries.filter(entry => !excluded.has(entry.question.id))).map(group => [group.bank.id, group.entries]));
+    return new Map(groupBankNotes(allEntries.filter(entry => !excluded.has(entry.question.id) && (Boolean(exportableNoteMarkdown(entry.markdown)) || hasExportableExternalExplanation(entry.question)))).map(group => [group.bank.id, group.entries]));
   }, [allEntries, killedQuestions]);
   const exportBankNotes = (bank: SavedQuestionBank) => {
     const saved = allBankNotes.get(bank.id);

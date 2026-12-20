@@ -26,6 +26,8 @@ export type QuizQuestion = {
   explanation?: string;
   aiExplanation?: string;
   personalExplanation?: string;
+  aiExplanationExport?: boolean;
+  personalExplanationExport?: boolean;
   explanationSource?: string;
   answerSource?: string;
   sourceImages?: QuizImage[];

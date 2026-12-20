@@ -1,5 +1,23 @@
 const OPTION_TEXT_PREFIX = "> 选项 ";
 
+const PRIVATE_EXPORT_START = "<!-- elapse:exclude-from-export -->";
+const PRIVATE_EXPORT_END = "<!-- elapse:end-exclude -->";
+
+/** Keep personal Markdown editable on screen while excluding the marked block from every notes export. */
+export function markNoteExportBlock(content: string, include: boolean) {
+  const clean = hideNoteExportMarkers(content);
+  return include ? clean : `${PRIVATE_EXPORT_START}\n${clean}\n${PRIVATE_EXPORT_END}`;
+}
+
+export function hideNoteExportMarkers(markdown: string) {
+  return markdown.replace(/^<!-- elapse:(?:exclude-from-export|end-exclude) -->[ \t]*\r?\n?/gm, "");
+}
+
+export function exportableNoteMarkdown(markdown: string) {
+  // If an end marker was accidentally deleted in the editor, omit through EOF.
+  return hideNoteExportMarkers(markdown.replace(/<!-- elapse:exclude-from-export -->[\s\S]*?(?:<!-- elapse:end-exclude -->|$)/g, "")).trim();
+}
+
 export type OptionAnnotation = {
   text: string;
   images: string[];

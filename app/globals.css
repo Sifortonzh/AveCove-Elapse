@@ -949,8 +949,18 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 .bank-group-edit-actions{display:flex;justify-content:flex-end;gap:8px}
 .compact-answer-legend{gap:6px 12px;flex-wrap:wrap;margin:10px 0}
 .compact-answer-legend span{gap:3px;white-space:nowrap}
-.question-stem-type{display:inline-block;margin-inline-start:.45em;padding:.06em .3em;border-radius:.24em;background:#a63832;color:#fff;font-size:.78em;line-height:1.35;white-space:nowrap;vertical-align:.08em}
-.dark .question-stem-type{background:#b5433c;color:#fff}
+.question-body h1 .question-stem-type{display:inline-flex;align-items:center;justify-content:center;margin-inline-start:.5em;padding:.1em .38em;min-width:1.5em;border:1px solid #9f2d29;border-radius:.36em;background:#b53932;color:#fff!important;font-size:.82em;font-weight:700;line-height:1.35;white-space:nowrap;vertical-align:.08em}
+.dark .question-body h1 .question-stem-type{background:#c74a42;border-color:#eb7167;color:#fff!important}
+.linked-question-group button{grid-template-columns:minmax(32px,max-content) minmax(0,1fr) 18px}
+.linked-question-group button b{width:auto;min-width:29px;max-width:min(30vw,180px);height:auto;min-height:29px;padding:4px 7px;overflow-wrap:anywhere;white-space:normal;text-align:center;line-height:1.25}
+.question-edit-modal textarea.autosize-textarea{box-sizing:border-box;max-height:none!important;overflow-y:hidden;resize:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.external-export-choice{display:flex;align-items:center;gap:8px;font-size:.9rem;color:var(--ink);cursor:pointer}
+.external-export-choice input{width:17px;height:17px;accent-color:var(--bean);flex-shrink:0}
+.bank-vault-group-picker{display:flex;align-items:flex-end;gap:9px;margin:12px 0;flex-wrap:wrap}
+.bank-vault-group-picker label{display:grid;gap:5px;flex:1;min-width:170px;color:var(--muted);font-size:.85rem}
+.bank-vault-group-picker select,.bank-vault-group-picker button{min-height:42px;padding:7px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--ink)}
+.bank-vault-group-picker button{cursor:pointer;background:var(--green);color:var(--surface)}
+.bank-vault-group-picker button:disabled{opacity:.55;cursor:default}
 .external-explanation-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .external-explanation-actions button,.external-explanation-scroll button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:10px;cursor:pointer;font-size:.86rem}
 .external-explanation-modal{width:min(760px,100%)}

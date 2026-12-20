@@ -279,9 +279,10 @@ export async function switchLocalLearningAccount(owner: string) {
     await writeValues([[LEARNING_OWNER_KEY, owner]], false);
     return { records, selections };
   }
-  const next = await readValue<{ records: unknown; selections: Record<string, string[]>; explanations?: Record<string, Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages" | "aiExplanation" | "personalExplanation">> }>(`learning-account:${owner}`);
+  type PersonalExplanation = Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages" | "aiExplanation" | "personalExplanation" | "aiExplanationExport" | "personalExplanationExport">;
+  const next = await readValue<{ records: unknown; selections: Record<string, string[]>; explanations?: Record<string, PersonalExplanation> }>(`learning-account:${owner}`);
   const banks = await listQuestionBanks();
-  const explanations: Record<string, Pick<QuizQuestion, "explanation" | "explanationSource" | "explanationImages" | "aiExplanation" | "personalExplanation">> = {};
+  const explanations: Record<string, PersonalExplanation> = {};
   const scopedBanks = banks.map(bank => ({ ...bank, questions: bank.questions.map(question => {
     const base = { ...question };
     if (/AI|手动保存|个人笔记/i.test(question.explanationSource ?? "")) {
@@ -289,12 +290,12 @@ export async function switchLocalLearningAccount(owner: string) {
       delete base.explanation; delete base.explanationSource; delete base.explanationImages;
     }
     if (question.aiExplanation !== undefined) {
-      explanations[question.id] = { ...explanations[question.id], aiExplanation: question.aiExplanation };
-      delete base.aiExplanation;
+      explanations[question.id] = { ...explanations[question.id], aiExplanation: question.aiExplanation, aiExplanationExport: question.aiExplanationExport };
+      delete base.aiExplanation; delete base.aiExplanationExport;
     }
     if (question.personalExplanation !== undefined) {
-      explanations[question.id] = { ...explanations[question.id], personalExplanation: question.personalExplanation };
-      delete base.personalExplanation;
+      explanations[question.id] = { ...explanations[question.id], personalExplanation: question.personalExplanation, personalExplanationExport: question.personalExplanationExport };
+      delete base.personalExplanation; delete base.personalExplanationExport;
     }
     return next?.explanations?.[question.id] ? { ...base, ...next.explanations[question.id] } : base;
   }) }));
