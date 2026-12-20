@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.6.6" src="https://img.shields.io/badge/version-2.7.6.6-b43d35" />
+    <img alt="版本 2.7.6.7" src="https://img.shields.io/badge/version-2.7.6.7-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.6.6：** 首页增加可设置日期的四色考研倒计时（北京时间），缩小名句栏，题库分组在宽屏恢复紧凑三列。
+> **v2.7.6.7：** 保留原工具栏，考研倒计时改为无框横排统计数字，缩小当前题库和学习进度卡片。
 >
 > **v2.7.5：** 学习笔记导出带章节大纲；闪卡学习笔记以留白和异色答案呈现。已斩闪卡从复习隐藏，支持恢复；刷题时「查」默认搜本题库，也可切到全库。
 >
