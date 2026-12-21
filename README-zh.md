@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.6.8" src="https://img.shields.io/badge/version-2.7.6.8-b43d35" />
+    <img alt="版本 2.7.6.9" src="https://img.shields.io/badge/version-2.7.6.9-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,7 +27,7 @@
 </p>
 
 > [!IMPORTANT]
-> **v2.7.6.8：** 自动识别病例题型、精简刷题状态与星级标记，采用校验后的增量镜像发布。
+> **v2.7.6.9：** 统一外部 AI 导入提示与标准红豆示例，明确原题解析、待答案、字段映射与校验规则。
 >
 > **v2.7.5：** 学习笔记导出带章节大纲；闪卡学习笔记以留白和异色答案呈现。已斩闪卡从复习隐藏，支持恢复；刷题时「查」默认搜本题库，也可切到全库。
 >

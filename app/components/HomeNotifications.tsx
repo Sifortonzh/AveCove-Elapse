@@ -5,6 +5,7 @@ import { Bell, X } from "lucide-react";
 import { type UiLanguage, uiText } from "../lib/ui-preferences";
 
 const updates = [
+  { version: "v2.7.6.9", at: "2026-12-21T16:44:00+08:00", detail: "导入提示、标准示例与供 AI 整理 JSON 统一，完整保留原题解析、来源和待答案规则。" },
   { version: "v2.7.6.8", at: "2026-12-21T12:42:00+08:00", detail: "病例题自动归类为 A2/A3/A4，精简模拟、待答案和精选星级标记；部署改为增量同步镜像数据。" },
   { version: "v2.7.6.7", at: "2026-12-20T16:55:00+08:00", detail: "倒计时改成无框横排统计数字，原工具栏位置不变，缩短当前题库和学习进度区。" },
   { version: "v2.7.6.6", at: "2026-12-20T16:47:00+08:00", detail: "首页加入四色考研倒计时，目标日期可自定；名句栏更紧凑，题库分组三列并排，适配平板和手机。" },
