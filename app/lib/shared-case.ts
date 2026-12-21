@@ -5,6 +5,28 @@ export const isSharedCase = (q: QuizQuestion) => q.medicalQuestionType === "A3" 
 export const editableQuestionType = (q: QuizQuestion): NonNullable<QuizQuestion["medicalQuestionType"]> =>
   q.questionType === "B" ? "B1" : q.questionType === "C" ? "C" : q.questionType === "X" ? "X" : q.medicalQuestionType ?? "A1";
 
+export const CASE_STEM_MIN_LENGTH = 80;
+const clinicalStem = /患者|患儿|病人|就诊|入院|主诉|现病史|既往史|查体|体格检查|病史|急诊|门诊|(?:男|女)[，,、\s]*\d+\s*岁|\d+\s*岁[，,、\s]*(?:男|女)/;
+const progressiveStem = /递进病例|递进题干|病情变化|随后出现|治疗后出现|进一步病史|进一步查体|复查发现/;
+
+/** Classification only; never modifies question identity, text, answers or scores. */
+export function inferMedicalQuestionTypes(items: QuizQuestion[]): QuizQuestion[] {
+  const scope = (q: QuizQuestion) => JSON.stringify([q.category, q.examYear ?? null, q.sharedStemGroup || key(q.sharedStem ?? "")]);
+  const shared = (q: QuizQuestion) => Boolean(q.sharedStem?.trim() || q.sharedStemGroup);
+  const eligible = (q: QuizQuestion) => !q.multiple && q.answer.length <= 1 && !q.flashcardAnswer && !q.flashcardSourceId
+    && !q.sharedOptionGroup && !["B1", "C", "X"].includes(editableQuestionType(q));
+  const progressive = new Set(items.filter(q => eligible(q) && shared(q)
+    && (q.medicalQuestionType === "A4" || progressiveStem.test(q.stem) || progressiveStem.test(q.sharedStem ?? ""))).map(scope));
+  return items.map(q => {
+    if (!eligible(q) || q.medicalTypeManual) return q;
+    const type = shared(q)
+      ? progressive.has(scope(q)) ? "A4" : "A3"
+      : q.medicalQuestionType === "A3" || q.medicalQuestionType === "A4" || q.medicalQuestionType === "A2" ? q.medicalQuestionType
+        : key(q.stem).length >= CASE_STEM_MIN_LENGTH || clinicalStem.test(q.stem) ? "A2" : "A1";
+    return q.medicalQuestionType === type ? q : { ...q, medicalQuestionType: type, questionType: "A" };
+  });
+}
+
 export function declaredSharedStemMembers(question: QuizQuestion, bank: readonly QuizQuestion[]) {
   const type = editableQuestionType(question);
   if ((!question.sharedStemGroup && !question.sharedOptionGroup) || !["A2", "A3", "A4", "B1", "C"].includes(type)) return [];
@@ -44,10 +66,10 @@ const hasA3Type = (q: QuizQuestion) => /^A3(?:型题?)?$/i.test(String(q.medical
 // cases, image options, multiple-choice questions, or declared groups.
 export function groupIdenticalOptions(items: QuizQuestion[]): QuizQuestion[] {
   const prefix = "auto-b1:";
-  const normalized = items.map(q => q.sharedOptionGroup?.startsWith(prefix)
+  const normalized = items.map(q => q.sharedOptionGroup?.startsWith(prefix) && !q.medicalTypeManual
     ? { ...q, sharedOptionGroup: undefined, questionType: "A" as const, medicalQuestionType: "A1" as const } : q);
   const signature = (q: QuizQuestion) => {
-    if (q.multiple || q.answer.length > 1 || q.flashcardSourceId || q.flashcardAnswer || q.sharedStem || q.sharedStemGroup || q.sharedOptionGroup
+    if (q.multiple || q.answer.length > 1 || q.flashcardSourceId || q.flashcardAnswer || q.medicalTypeManual || q.sharedStem || q.sharedStemGroup || q.sharedOptionGroup
       || !["A1", "A2", "B1"].includes(editableQuestionType(q)) || q.options.length < 3
       || q.options.some(o => !o.text?.trim() || o.images?.length || o.sourceImages?.length)) return "";
     const choices = q.options.map(o => [o.label, o.text.normalize("NFC").trim().replace(/\s+/g, " ")]);

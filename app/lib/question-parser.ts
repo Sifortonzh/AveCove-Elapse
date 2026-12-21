@@ -19,6 +19,7 @@ export type QuizQuestion = {
   examFormat?: Western306Format;
   questionType?: "A" | "B" | "C" | "X";
   medicalQuestionType?: MedicalQuestionType;
+  medicalTypeManual?: boolean;
   points?: number;
   sharedStem?: string;
   sharedStemGroup?: string;

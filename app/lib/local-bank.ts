@@ -1,6 +1,6 @@
 import type { QuizQuestion } from "./question-parser";
 import { normalizeQuestionBankGroup, suggestQuestionBankGroup } from "./bank-grouping";
-import { groupIdenticalOptions, groupSharedCases, prepareImportedA3Cases } from "./shared-case";
+import { groupIdenticalOptions, groupSharedCases, inferMedicalQuestionTypes, prepareImportedA3Cases } from "./shared-case";
 import { isXQuestion } from "./practice-stats";
 import { normalizePavilionRevision, type PavilionRevision } from "./pavilion-revision";
 
@@ -198,10 +198,10 @@ function normalizeBank(input: QuestionBankInput): SavedQuestionBank {
   const id = input.id ?? createBankId();
   const now = new Date().toISOString();
   const name = input.name.trim() || "未命名题库";
-  const questions = groupIdenticalOptions(groupSharedCases(input.questions.map((question, index) => normalizeQuestion({
+  const questions = groupIdenticalOptions(groupSharedCases(inferMedicalQuestionTypes(input.questions.map((question, index) => normalizeQuestion({
     ...question,
     id: isNew ? `${id}:${index + 1}` : question.id,
-  }, `${id}:${index + 1}`))));
+  }, `${id}:${index + 1}`)))));
   const storedGroupName = normalizeQuestionBankGroup(input.groupName);
   return {
     id,
@@ -724,7 +724,7 @@ export async function mergeQuestionBankSyncBundle(value: unknown): Promise<{ mer
 
 // Public banks contain source material, never an uploader's personal study state.
 export function publicQuestion(question: QuizQuestion): QuizQuestion {
-  const keys: Array<keyof QuizQuestion> = ["id", "sourceNumber", "category", "stem", "answer", "answerPending", "multiple", "examProfile", "examYear", "examFormat", "questionType", "medicalQuestionType", "points", "sharedStem", "sharedStemGroup", "sharedOptionGroup", "answerSource", "sourceImages", "images", "sharedStemImages", "imagePending", "imageSourceMissing"];
+  const keys: Array<keyof QuizQuestion> = ["id", "sourceNumber", "category", "stem", "answer", "answerPending", "multiple", "examProfile", "examYear", "examFormat", "questionType", "medicalQuestionType", "medicalTypeManual", "points", "sharedStem", "sharedStemGroup", "sharedOptionGroup", "answerSource", "sourceImages", "images", "sharedStemImages", "imagePending", "imageSourceMissing"];
   keys.push("flashcardAnswer", "flashcardSourceId");
   const result = Object.fromEntries(keys.filter(key => question[key] !== undefined).map(key => [key, question[key]])) as QuizQuestion;
   result.options = question.options.map(option => ({ label: option.label, text: option.text, ...(option.sourceImages ? { sourceImages: option.sourceImages } : {}), ...(option.images ? { images: option.images } : {}) }));

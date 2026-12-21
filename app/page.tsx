@@ -3368,8 +3368,9 @@ function QuizView(props: {
   const examActive = Boolean(props.mockExam && !props.examFinished);
   const lastExamQuestion = examActive && props.currentIndex === total - 1;
   const explanationIsAi = /AI/i.test(current.explanationSource ?? "");
-  const modeSuffix = props.mockExam ? " · 模拟考试" : blind ? " · 盲刷" : memorizing ? " · 背题" : "";
-  const questionKind = `${props.currentIndex + 1}•${current.medicalQuestionType || current.questionType || (current.multiple ? "多" : "单")}${answerAvailable ? modeSuffix : " · 测试模式"}`;
+  const modeSuffix = props.mockExam ? " · 模" : blind ? " · 盲" : memorizing ? " · 背" : "";
+  const questionKind = `${props.currentIndex + 1}•${current.medicalQuestionType || current.questionType || (current.multiple ? "多" : "单")}${modeSuffix}${answerAvailable ? "" : " · 待"}`;
+  const kindDescription = [props.mockExam ? "模拟考试" : blind ? "盲刷" : memorizing ? "背题" : "", answerAvailable ? "" : "待答案"].filter(Boolean).join(" · ");
   const beginAddingQuestion = () => setAddingQuestion({
     id: "manual-draft",
     sourceNumber: "待自动编号",
@@ -3392,7 +3393,7 @@ function QuizView(props: {
     </div></div>}
     <div className="quiz-workspace">
       <section className="question-pane">
-        <div className="question-topline"><div><span className={`question-kind ${current.multiple ? "multi" : ""}`}>{questionKind}</span><span className="question-number" title={currentNumber?.details ?? `原题号 ${current.sourceNumber}`} aria-label={currentNumber?.details ?? `原题号 ${current.sourceNumber}`}>{currentNumber?.label ?? current.sourceNumber}</span></div><div className="question-top-actions"><button className="question-add-trigger" onClick={beginAddingQuestion} aria-label="新增题目"><Plus size={16} />增</button><button className="question-delete-trigger" onClick={() => { setDeleteError(""); setDeletingQuestion(true); }} aria-label="删除题目"><Trash2 size={16} />删</button><button className="question-edit-trigger" onClick={() => setEditingQuestion(true)} aria-label="纠错编辑"><Pencil size={16} />改</button><button className="question-search-trigger" onClick={props.onSearch} aria-label="搜索题目"><Search size={16} />查</button><button className={`question-kill-trigger ${props.killed ? "active" : ""}`} onClick={() => props.onUpdateKilled([current.id], !props.killed)} aria-label={props.killed ? "本题已斩" : "斩题"}><Scissors size={16} />斩</button><button className="question-flash-trigger" onClick={() => props.onFlashcard()} title="将正确答案制成闪卡">⚡ 闪</button><button className={favorite ? "favorite active" : "favorite"} onClick={props.onFavorite}><Star size={17} fill={favorite ? "currentColor" : "none"} />{favorite ? `精选 ★${favoriteStars}` : "精选"}</button></div></div>
+        <div className="question-topline"><div><span className={`question-kind ${current.multiple ? "multi" : ""}`} title={kindDescription || undefined}>{questionKind}</span><span className="question-number" title={currentNumber?.details ?? `原题号 ${current.sourceNumber}`} aria-label={currentNumber?.details ?? `原题号 ${current.sourceNumber}`}>{currentNumber?.label ?? current.sourceNumber}</span></div><div className="question-top-actions"><button className="question-add-trigger" onClick={beginAddingQuestion} aria-label="新增题目"><Plus size={16} />增</button><button className="question-delete-trigger" onClick={() => { setDeleteError(""); setDeletingQuestion(true); }} aria-label="删除题目"><Trash2 size={16} />删</button><button className="question-edit-trigger" onClick={() => setEditingQuestion(true)} aria-label="纠错编辑"><Pencil size={16} />改</button><button className="question-search-trigger" onClick={props.onSearch} aria-label="搜索题目"><Search size={16} />查</button><button className={`question-kill-trigger ${props.killed ? "active" : ""}`} onClick={() => props.onUpdateKilled([current.id], !props.killed)} aria-label={props.killed ? "本题已斩" : "斩题"}><Scissors size={16} />斩</button><button className="question-flash-trigger" onClick={() => props.onFlashcard()} title="将正确答案制成闪卡">⚡ 闪</button><button className={favorite ? "favorite active" : "favorite"} onClick={props.onFavorite} aria-label={favorite ? `精选 ${favoriteStars} 星，取消精选` : "加入精选"} title={favorite ? `精选 ${favoriteStars} 星` : "加入精选"}><Star size={17} fill={favorite ? "currentColor" : "none"} />{favorite ? favoriteStars : "精选"}</button></div></div>
         {props.killed && <div className="killed-question-banner"><Scissors size={18} /><div><strong>本题已斩</strong></div><button onClick={() => props.onUpdateKilled([current.id], false)}>恢复本题</button></div>}
         {current.sharedStem && <section className="shared-medical-stem"><span>{current.medicalQuestionType === "A4" ? "递进病例" : "共用题干"}</span><p><MathText text={current.sharedStem} /></p><QuestionImages images={current.sharedStemImages} label="共用题干图片" /></section>}
         {props.relatedQuestions.length > 1 && <section className="linked-question-group"><header><strong>同组题目</strong></header><div>{props.relatedQuestions.map((question) => <button key={question.id} className={`${question.id === current.id ? "active" : ""} ${props.relatedProgress[question.id] ?? ""}`} onClick={() => props.onOpenRelated(question.id)}><b title={`原题号 ${question.sourceNumber}`}>{questionNumbers.get(question.id)?.label ?? question.sourceNumber}</b><span>{question.stem}</span>{props.relatedProgress[question.id] === "correct" ? <Check size={14} /> : props.relatedProgress[question.id] === "wrong" ? <X size={14} /> : null}</button>)}</div></section>}
@@ -3523,6 +3524,7 @@ function QuestionCorrectionModal({ question, bankQuestions = [], creating = fals
   const [answer, setAnswer] = useState([...question.answer]);
   const originalType = editableQuestionType(question);
   const [medicalType, setMedicalType] = useState<MedicalQuestionType>(originalType);
+  const [typeManuallySelected, setTypeManuallySelected] = useState(question.medicalTypeManual === true);
   const [explanation, setExplanation] = useState(question.explanation ?? "");
   const [answerVisible, setAnswerVisible] = useState(creating || question.answer.length === 0);
   const [busy, setBusy] = useState(false);
@@ -3572,6 +3574,7 @@ function QuestionCorrectionModal({ question, bankQuestions = [], creating = fals
   };
 
   const changeMedicalType = (nextType: MedicalQuestionType) => {
+    setTypeManuallySelected(true);
     setMedicalType(nextType);
     if (nextType === "A3" || nextType === "A4") {
       const draft = sharedCaseDraft({ ...question, stem, sharedStem }, bankQuestions);
@@ -3639,6 +3642,7 @@ function QuestionCorrectionModal({ question, bankQuestions = [], creating = fals
         multiple: medicalType === "X",
         questionType: medicalType === "B1" ? "B" : medicalType === "C" ? "C" : medicalType === "X" ? "X" : "A",
         medicalQuestionType: medicalType,
+        medicalTypeManual: typeManuallySelected || undefined,
         sharedStem: separateStem ? sharedStem.trim() || undefined : undefined,
         sharedStemGroup: separateStem ? question.sharedStemGroup : undefined,
         sharedOptionGroup: medicalType === originalType ? question.sharedOptionGroup : undefined,

@@ -21,7 +21,8 @@ jobs:
             --build-arg NEXT_PUBLIC_SITE_URL=https://allo.avecrouge.top \
             --build-arg ELAPSE_BUILD_SHA="${GITHUB_SHA}" \
             --tag "allo-app:${GITHUB_SHA}" .
-          docker save "allo-app:${GITHUB_SHA}" | gzip -1 > "/tmp/allo-app-${GITHUB_SHA}.tar.gz"
+          docker save -o "/tmp/allo-app-${GITHUB_SHA}.tar" "allo-app:${GITHUB_SHA}"
+          python3 scripts/prepare-deploy-image.py "/tmp/allo-layers-${GITHUB_SHA}" --archive "/tmp/allo-app-${GITHUB_SHA}.tar"
       - name: Prepare SSH
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -50,14 +51,27 @@ jobs:
         run: |
           rsync -az --delete --exclude '.env' --exclude 'backups' --exclude 'runtime' --exclude '.git' --exclude '.deployed-commit' \
             -e 'ssh -i ~/.ssh/deploy_key' ./ "$SERVER_USER@$SERVER_HOST:$SERVER_PATH/"
-      - name: Upload production image
+      - name: Upload changed production image blocks
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PATH: ${{ secrets.SERVER_PATH }}
         run: |
-          scp -i ~/.ssh/deploy_key \
-            "/tmp/allo-app-${GITHUB_SHA}.tar.gz" \
-            "$SERVER_USER@$SERVER_HOST:/tmp/allo-app-${GITHUB_SHA}.tar.gz"
+          ssh -i ~/.ssh/deploy_key "$SERVER_USER@$SERVER_HOST" \
+            "set -eu; cd '$SERVER_PATH'; umask 077; mkdir -p runtime/deploy-layer-cache-v1"
+          # Only immutable, verified image data goes into this dedicated cache.
+          # Keep the previous layer bytes as rsync's delta basis, even when
+          # the image/layer digest and date have changed.
+          for attempt in 1 2 3; do
+            if rsync -az --checksum --no-whole-file --delete-delay --partial-dir=.rsync-partial --timeout=120 --info=stats2 \
+                -e 'ssh -i ~/.ssh/deploy_key' \
+                "/tmp/allo-layers-${GITHUB_SHA}/" \
+                "$SERVER_USER@$SERVER_HOST:$SERVER_PATH/runtime/deploy-layer-cache-v1/"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 5
+          done
       - name: Load and restart without server-side build
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -66,12 +80,14 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key "$SERVER_USER@$SERVER_HOST" \
             "set -eu; \
-             gzip -dc '/tmp/allo-app-${GITHUB_SHA}.tar.gz' | docker load; \
+             cd '$SERVER_PATH'; \
+             python3 scripts/prepare-deploy-image.py runtime/deploy-layer-cache-v1; \
+             (cd runtime/deploy-layer-cache-v1 && tar -cf - config.json manifest.json layers) | docker load; \
+             test \"\$(docker image inspect 'allo-app:${GITHUB_SHA}' --format '{{index .Config.Labels \"org.opencontainers.image.revision\"}}')\" = '${GITHUB_SHA}'; \
              docker tag 'allo-app:${GITHUB_SHA}' allo-app:latest; \
              cd '$SERVER_PATH'; \
              docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' < db/sync-v3.sql; \
              docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' < db/user-avatars.sql; \
              docker compose up -d --no-build --remove-orphans; \
              printf '%s\n' '${GITHUB_SHA}' > .deployed-commit; \
-             rm -f '/tmp/allo-app-${GITHUB_SHA}.tar.gz'; \
              docker compose ps"

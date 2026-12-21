@@ -748,6 +748,29 @@ test("groups only adjacent compatible identical-option questions without changin
   assert.deepEqual(groupIdenticalOptions(next),next);
 });
 
+test("infers A2 from length or clinical terms and keeps shared progressive cases together", async () => {
+  const result = ts.transpileModule(await text("app/lib/shared-case.ts"), { compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022} }).outputText;
+  const { inferMedicalQuestionTypes, CASE_STEM_MIN_LENGTH }=await import(`data:text/javascript;base64,${Buffer.from(result).toString("base64")}`);
+  const q=(id,stem,extra={})=>({id,sourceNumber:id,category:"章",stem,answer:["A"],options:[{label:"A",text:"甲"}],medicalQuestionType:"A1",multiple:false,...extra});
+  const input=[q("1","普通题"),q("2","长".repeat(CASE_STEM_MIN_LENGTH)),q("3","患者入院，下一步检查？"),q("5","诊断？",{sharedStem:"共用病例",sharedStemGroup:"g"}),q("6","治疗后出现发热",{sharedStem:"共用病例",sharedStemGroup:"g"}),q("8","诊断？",{sharedStem:"另一病例"}),q("9","患者入院",{medicalTypeManual:true}),q("10","患者入院",{multiple:true,medicalQuestionType:"X"}),q("11","患者入院",{medicalQuestionType:"B1",questionType:"B"})];
+  const next=inferMedicalQuestionTypes(input);
+  assert.deepEqual(next.map(q=>q.medicalQuestionType),["A1","A2","A2","A4","A4","A3","A1","X","B1"]);
+  assert.deepEqual(next.map(q=>q.id),input.map(q=>q.id));
+  assert.deepEqual(next.map(q=>q.answer),input.map(q=>q.answer));
+  assert.deepEqual(next.map(q=>q.stem),input.map(q=>q.stem));
+  assert.deepEqual(inferMedicalQuestionTypes(next),next);
+});
+
+test("production workflow syncs verified stable layers without rebuilding on the server", async () => {
+  const workflow=await text(".github/workflows/deploy.yml");
+  assert.match(workflow,/rsync -az --checksum --no-whole-file/);
+  assert.match(workflow,/runtime\/deploy-layer-cache-v1/);
+  assert.match(workflow,/python3 scripts\/prepare-deploy-image.py runtime\/deploy-layer-cache-v1/);
+  assert.match(workflow,/docker load/);
+  assert.match(workflow,/docker compose up -d --no-build/);
+  assert.doesNotMatch(workflow,/scp -i/);
+});
+
 test("split sync isolates bank writes and retries only temporary failures", async () => {
   const route = await text("app/api/sync/route.ts");
   const store = await text("app/lib/server/sync-store.ts");
@@ -1454,7 +1477,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.7");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.8");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2277,7 +2300,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.7");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.8");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2775,7 +2798,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.7");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.8");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2836,13 +2859,13 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.7");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.8");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
   assert.match(page, /Math\.min\(99, previousStars \+ 1\)/);
   assert.match(page, /Math\.max\(1, previousStars - 1\)/);
-  assert.match(page, /精选 ★\$\{favoriteStars\}/);
+  assert.match(page, /favorite \? favoriteStars : "精选"/);
   assert.match(records, /favoriteStars\?: TimedValue<number>/);
   assert.match(records, /favoriteStars: Record<string, number>/);
 });
@@ -2854,7 +2877,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.7");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.8");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2874,7 +2897,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.7");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.8");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);
