@@ -5,6 +5,7 @@ import { Bell, X } from "lucide-react";
 import { type UiLanguage, uiText } from "../lib/ui-preferences";
 
 const updates = [
+  { version: "v2.7.6.10", at: "2026-12-22T12:37:00+08:00", detail: "直接识别普通题库 JSON、三段考 fdata 与 KQ / 三此主义格式；保留原题解析、章节及待答案，本地一键导入，无需 AI。" },
   { version: "v2.7.6.9", at: "2026-12-21T16:44:00+08:00", detail: "导入提示、标准示例与供 AI 整理 JSON 统一，完整保留原题解析、来源和待答案规则。" },
   { version: "v2.7.6.8", at: "2026-12-21T12:42:00+08:00", detail: "病例题自动归类为 A2/A3/A4，精简模拟、待答案和精选星级标记；部署改为增量同步镜像数据。" },
   { version: "v2.7.6.7", at: "2026-12-20T16:55:00+08:00", detail: "倒计时改成无框横排统计数字，原工具栏位置不变，缩短当前题库和学习进度区。" },

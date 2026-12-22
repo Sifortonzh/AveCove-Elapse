@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="Version 2.7.6.9" src="https://img.shields.io/badge/version-2.7.6.9-b43d35" />
+    <img alt="Version 2.7.6.10" src="https://img.shields.io/badge/version-2.7.6.10-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,6 +27,8 @@
 </p>
 
 > [!IMPORTANT]
+> **v2.7.6.10:** Import common question JSON directly in the browser, including compact fdata, KQ and question arrays. Preserve source chapters, explanations, identifiers and pending answers without calling AI.
+>
 > **v2.7.6.9:** Unified external-AI import instructions and a downloadable Hongdou example with source explanations, answer status, field mappings and validation rules.
 >
 > **v2.7.5:** Notes exports include a linked chapter outline; flashcard study sheets separate recall blanks from the answers. Slashed flashcards stay out of review until restored. In-practice search starts in the current bank and can expand to the full library.

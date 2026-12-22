@@ -33,6 +33,7 @@ import { QuestionImages } from "./components/QuestionImages";
 import { ZoomableImage } from "./components/ImagePreview";
 import { extractQuestionFileText, importQuestionFile, QuestionRecognitionError, type ImportUpdate } from "./lib/file-import";
 import { AI_SOURCE_CONVERSION_PROMPT, downloadAiSourcePackage, downloadHongdouExample } from "./lib/ai-source-export";
+import { convertOrdinaryQuestionBank, isStandardQuestionBankJson } from "./lib/ordinary-json-import";
 import { copyableQuestionText, independentQuestionContext } from "./lib/ai-explanation";
 import {
   activateQuestionBank, archiveBankNotes, deleteArchivedBankNotes, listArchivedBankNotes, switchLocalLearningAccount, clearActiveBank, createSharedQuestionBankPackage, deleteQuestionBank,
@@ -1622,9 +1623,10 @@ export default function HomePage() {
             signal: fileController.signal,
             onTimeout: () => fileController.abort(),
           })) as unknown;
+          const ordinaryJson = !isMineruHybridJson(rawJson) && !isStandardQuestionBankJson(rawJson);
           const imported = isMineruHybridJson(rawJson)
             ? parseMineruHybridQuestionBank(rawJson, file.name)
-            : parseSharedQuestionBankPackage(rawJson);
+            : parseSharedQuestionBankPackage(ordinaryJson ? convertOrdinaryQuestionBank(rawJson, file.name) : rawJson);
           const answerOnly306Companion = !isMineruHybridJson(rawJson)
             && imported.questions.length >= 100
             && imported.questions.every((question) => !question.stem.trim())
@@ -1644,7 +1646,7 @@ export default function HomePage() {
           answeredCount = importedQuestions.filter((question) => question.answer.length).length;
           pendingAnswerCount = importedQuestions.length - answeredCount;
           setImportState({
-            phase: isMineruHybridJson(rawJson) ? "正在读取 MinerU JSON" : "正在接收分享题库",
+            phase: isMineruHybridJson(rawJson) ? "正在读取 MinerU JSON" : ordinaryJson ? "已识别普通题库 JSON" : "正在接收分享题库",
             progress: 82,
             detail: `[${index + 1}/${batch.length}] ${file.name}`,
           });
@@ -3867,10 +3869,10 @@ function ImportModal({ state, busy, error, dragActive, reports, fileRef, aiSourc
   const [promptCopied, setPromptCopied] = useState(false);
   const importStage = state.progress >= 90 ? 4 : state.progress >= 58 ? 3 : state.progress > 0 ? 2 : 1;
   const stages = ["文件准备", "本地提取", "结构识别", "审校保存"];
-  return <div className="modal-layer" onMouseDown={() => !busy && onClose()}><section className="import-modal spatial-import-modal" onMouseDown={(event) => event.stopPropagation()}><header><div><span>IMPORT WORKBENCH · JSON FIRST</span><h2>选择最快的题库导入方式</h2><p>红豆题库 JSON 可直接快速导入；Word / PDF 先进入识别工作台预览。导入过程不自动调用 AI。</p></div><button onClick={onClose} disabled={busy} aria-label="关闭导入工作台"><X /></button></header>
+  return <div className="modal-layer" onMouseDown={() => !busy && onClose()}><section className="import-modal spatial-import-modal" onMouseDown={(event) => event.stopPropagation()}><header><div><span>IMPORT WORKBENCH · JSON FIRST</span><h2>选择最快的题库导入方式</h2><p>红豆与常见普通题库 JSON 均可直接导入；Word / PDF 请先识别。不自动调用 AI。</p></div><button onClick={onClose} disabled={busy} aria-label="关闭导入工作台"><X /></button></header>
     <ol className="import-stage-strip" aria-label="导入流程">{stages.map((label, index) => { const number = index + 1; return <li className={number < importStage ? "done" : number === importStage ? "active" : ""} key={label}><i>{number < importStage ? <Check size={14} /> : number}</i><span>{label}</span></li>; })}</ol>
     <div className="import-workbench-grid">
-      <div className={`drop-zone ${dragActive ? "drag" : ""}`} onDragOver={(event) => { event.preventDefault(); onDrag(true); }} onDragLeave={() => onDrag(false)} onDrop={(event) => { event.preventDefault(); onDrag(false); const files = Array.from(event.dataTransfer.files); if (files.some((file) => /\.(doc|docx|pdf)$/i.test(file.name))) onDocuments(files.find((file) => /\.(doc|docx|pdf)$/i.test(file.name))); else if (files.length) onFiles(files); }}><span className="upload-art"><Upload /></span><strong>拖入红豆题库 JSON</strong><p>支持多份 .json；Word / PDF 请点击右侧识别工作台。其他文件先交给 AI 整理成标准 JSON。</p><button onClick={() => fileRef.current?.click()} disabled={busy}>{busy ? "正在逐个导入…" : "选择 JSON 文件"}</button><input ref={fileRef} type="file" multiple accept=".json,application/json" hidden onChange={(event) => { const files = Array.from(event.target.files ?? []); if (files.length) onFiles(files); event.currentTarget.value = ""; }} /></div>
+      <div className={`drop-zone ${dragActive ? "drag" : ""}`} onDragOver={(event) => { event.preventDefault(); onDrag(true); }} onDragLeave={() => onDrag(false)} onDrop={(event) => { event.preventDefault(); onDrag(false); const files = Array.from(event.dataTransfer.files); if (files.some((file) => /\.(doc|docx|pdf)$/i.test(file.name))) onDocuments(files.find((file) => /\.(doc|docx|pdf)$/i.test(file.name))); else if (files.length) onFiles(files); }}><span className="upload-art"><Upload /></span><strong>拖入题库 JSON</strong><p>红豆、三段考 fdata、KQ / 三此主义及常见题目数组自动识别。无法识别时再使用下方 AI 整理示例。</p><button onClick={() => fileRef.current?.click()} disabled={busy}>{busy ? "正在逐个导入…" : "选择 JSON 文件"}</button><input ref={fileRef} type="file" multiple accept=".json,application/json" hidden onChange={(event) => { const files = Array.from(event.target.files ?? []); if (files.length) onFiles(files); event.currentTarget.value = ""; }} /></div>
       <aside className="import-capability-panel"><button type="button" className="mineru-entry" onClick={onMineru} disabled={busy}><ScanText /><span><strong>MinerU 题库工作台</strong><small>多份 Hybrid JSON 合并、重复页清理、公式排版与一键入库</small></span><ArrowRight /></button><button type="button" className="western306-entry" onClick={on306} disabled={busy}><Target /><span><strong>西综 306 标准化工作台</strong><small>2017 年起 165 题、A/B/X 型、A-D 四选项与答案配套校验</small></span><ArrowRight /></button><button type="button" className="document-entry" onClick={() => onDocuments()} disabled={busy}><FileText /><span><strong>Word / PDF 识别工作台</strong><small>Word 优先；PDF 仅文字提取与 OCR，预览确认后入库</small></span><ArrowRight /></button></aside>
     </div>
     {(busy || state.progress > 0) && <div className="import-progress"><div><span>{state.phase}</span><b>{state.progress}%</b></div><i><b style={{ width: `${state.progress}%` }} /></i><p>{state.detail}</p>{busy && <button type="button" className="import-cancel" onClick={onCancel}><X />取消当前导入</button>}</div>}{reports.length > 0 && <div className="import-report-list">{reports.map((report) => { const source = aiSourceFiles.find((file) => file.id === report.id); return <div className={report.status} key={report.id}>{report.status === "success" ? <CheckCircle2 /> : report.status === "failed" ? <AlertCircle /> : report.status === "cancelled" ? <X /> : report.status === "ai-ready" ? <FileText /> : <Clock3 />}<span><strong>{report.name}</strong><small>{report.detail}</small></span>{source && <button type="button" onClick={() => onExportAiSource(source)}><Download size={16} />下载供 AI 整理的 JSON</button>}</div>; })}</div>}{error && <div className="import-error"><AlertCircle />{error}</div>}<div className="ai-json-guide"><div><strong>让外部 AI 规范题库 JSON</strong><p>先在 Word / PDF 工作台开始识别，再下载「供 AI 整理.json」。也可直接将其他 JSON 与标准示例交给 AI。要求原题解析写入题目顶层 explanation；无解析、无答案按标准留空。</p></div><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(AI_SOURCE_CONVERSION_PROMPT); setPromptCopied(true); } catch { setPromptCopied(false); } }}>{promptCopied ? "已复制" : "复制提示词"}</button><button type="button" onClick={downloadHongdouExample}><Download size={16}/>下载标准示例</button><button type="button" className="ai-source-entry" disabled={busy} onClick={() => onDocuments()}><FileText size={16} />前往提取 Word / PDF</button><details><summary>查看完整提示词</summary><p className="ai-json-prompt-text">{AI_SOURCE_CONVERSION_PROMPT}</p></details></div><FlashcardGuide onImport={onFlashcards} onExtract={() => onDocuments()} disabled={busy} /><p className="privacy-note">JSON 在浏览器本地解析，不会自动调用 AI。Word / PDF 请进入识别工作台；.docx 与 PDF 默认本地提取，旧版 .doc 会临时发送本站服务器内存处理。PDF OCR 效果不佳时，请先制作红豆题库 JSON 再导入。</p></section></div>;

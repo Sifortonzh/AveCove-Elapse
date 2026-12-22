@@ -5,6 +5,46 @@ import ts from "typescript";
 
 const root = new URL("../", import.meta.url);
 
+test("ordinary KQ, compact fdata and generic question JSON share a conservative local adapter", async () => {
+  const source = ts.transpileModule(await text("app/lib/ordinary-json-import.ts"), {compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
+  const {convertOrdinaryQuestionBank: convert, isStandardQuestionBankJson} = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  const raw = {schema:"kf-quiz-pack-v2",title:"康复测试",owner:"编者",lecture:{chapters:[{short:"概论",name:"第一章 康复医学概论"}]},questions:[
+    {id:"1",label:"1k·16",chapter:"概论",stem:"单选",opts:["甲","乙"],ans:"A",type:"单选",note:"来源备注"},
+    {id:"2",chapter:"概论",stem:"多选",opts:{C:"丙",A:"甲",B:"乙"},ans:"A,C",type:"多选",explain:"原文解析"},
+    {id:"3",stem:"缺答案",opts:["甲","乙"],ans:"B",noans:true},
+    {id:"2",stem:"缺选项",opts:["甲","……"],ans:"B",missing:["B"]},
+    {id:"5",stem:"判断",type:"判断",answer:false},
+  ]};
+  const before=structuredClone(raw), pack=convert(raw,"test.json"), qs=pack.bank.questions;
+  assert.deepEqual(raw,before);
+  assert.equal(pack.format,"hongdou-question-bank");
+  assert.equal(pack.bank.author,"编者");
+  assert.deepEqual(qs.map(q=>q.answer),[["A"],["A","C"],[],[],["B"]]);
+  assert.deepEqual(qs[1].options.map(o=>o.label),["A","B","C"]);
+  assert.equal(qs[0].category,"第一章 康复医学概论");
+  assert.equal(qs[0].sourceNumber,"1k·16");
+  assert.equal(qs[0].explanation,"");
+  assert.equal(qs[1].explanation,"原文解析");
+  assert.equal(qs[0].originalMetadata.note,"来源备注");
+  assert.equal(qs[3].originalMetadata.ans,"B");
+  assert.deepEqual(pack.counts,{total:5,pending:2,incomplete:1,conflicts:0});
+  assert.equal(new Set(qs.map(q=>q.id)).size,5);
+  assert.deepEqual(pack,convert(raw,"renamed.json"));
+  const compact=convert({fhint:999,fdata:[{i:1,s:"题干",o:["一","二"],a:"B",f:"A",d:3,e:"原解析",k:1}]},"compact.json");
+  assert.equal(compact.sourceMetadata.fhint,999);
+  assert.deepEqual(compact.bank.questions[0].answer,["B"]);
+  assert.equal(compact.bank.questions[0].trap,"A");
+  assert.equal(compact.bank.questions[0].explanation,"原解析");
+  const generic=convert([{question:"普通题",choices:[{key:"A",content:"一"},{key:"B",content:"二"}],correctAnswer:"二"},{question:"索引含义未知",options:["一","二"],answer:0}],"generic.json");
+  assert.deepEqual(generic.bank.questions.map(q=>q.answer),[["B"],[]]);
+  assert.throws(()=>convert({fdata:[{s:"主观题",k:6,o:["甲","乙"]}]},"test.json"),/第 1 条/);
+  assert.throws(()=>convert([raw.questions[0],{unrelated:"oops"}],"test.json"),/第 2 条/);
+  assert.throws(()=>convert({format:"elapse-ai-source",questions:raw.questions},"test.json"),/对应的导入入口/);
+  assert.ok(isStandardQuestionBankJson(pack));
+  const page=await text("app/page.tsx");
+  assert.match(page,/parseSharedQuestionBankPackage\(ordinaryJson \? convertOrdinaryQuestionBank\(rawJson, file.name\) : rawJson\)/);
+});
+
 test("knowledge flowchart sits after notes and question editor shows type codes without secondary explanations", async () => {
   const [study, tree, css, page] = await Promise.all([text("app/components/FlashcardStudy.tsx"), text("app/components/FlashcardKnowledgeTree.tsx"), text("app/components/FlashcardStudy.css"), text("app/page.tsx")]);
   assert.match(study, /flashcard-notes[^\n]*<\/details>\s*\{revealed&&<FlashcardKnowledgeTree/);
@@ -1477,7 +1517,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.9");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -2308,7 +2348,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.9");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.10");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2806,7 +2846,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.9");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2867,7 +2907,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.9");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2885,7 +2925,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.9");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2905,7 +2945,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.9");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);
