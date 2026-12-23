@@ -12,6 +12,12 @@ export function questionStemTypeMarker(question: QuizQuestion): "" | "【X】" {
   return isXQuestion(question) && !question.stem.trimEnd().endsWith("【X】") ? "【X】" : "";
 }
 
+export function toggleAllQuestionOptions(question: QuizQuestion, selected: readonly string[]): string[] {
+  if (!isXQuestion(question)) return [...selected];
+  const labels = question.options.map(option => option.label);
+  return labels.every(label => selected.includes(label)) ? [] : labels;
+}
+
 export type QuestionTypeScope = "single" | "cases" | "all";
 
 export function isCaseQuestion(question: QuizQuestion): boolean {

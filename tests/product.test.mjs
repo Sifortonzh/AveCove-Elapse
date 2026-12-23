@@ -788,13 +788,13 @@ test("groups only adjacent compatible identical-option questions without changin
   assert.deepEqual(groupIdenticalOptions(next),next);
 });
 
-test("infers A2 from length or clinical terms and keeps shared progressive cases together", async () => {
+test("infers A2 only when length and clinical terms both match, preserving manual and shared cases", async () => {
   const result = ts.transpileModule(await text("app/lib/shared-case.ts"), { compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022} }).outputText;
   const { inferMedicalQuestionTypes, CASE_STEM_MIN_LENGTH }=await import(`data:text/javascript;base64,${Buffer.from(result).toString("base64")}`);
   const q=(id,stem,extra={})=>({id,sourceNumber:id,category:"章",stem,answer:["A"],options:[{label:"A",text:"甲"}],medicalQuestionType:"A1",multiple:false,...extra});
-  const input=[q("1","普通题"),q("2","长".repeat(CASE_STEM_MIN_LENGTH)),q("3","患者入院，下一步检查？"),q("5","诊断？",{sharedStem:"共用病例",sharedStemGroup:"g"}),q("6","治疗后出现发热",{sharedStem:"共用病例",sharedStemGroup:"g"}),q("8","诊断？",{sharedStem:"另一病例"}),q("9","患者入院",{medicalTypeManual:true}),q("10","患者入院",{multiple:true,medicalQuestionType:"X"}),q("11","患者入院",{medicalQuestionType:"B1",questionType:"B"})];
+  const input=[q("1","普通题"),q("2","长".repeat(CASE_STEM_MIN_LENGTH),{medicalQuestionType:"A2"}),q("3","患者入院，下一步检查？",{medicalQuestionType:"A2"}),q("4","患者入院"+"长".repeat(CASE_STEM_MIN_LENGTH)),q("5","诊断？",{sharedStem:"共用病例",sharedStemGroup:"g"}),q("6","治疗后出现发热",{sharedStem:"共用病例",sharedStemGroup:"g"}),q("8","诊断？",{sharedStem:"另一病例"}),q("9","患者入院",{medicalTypeManual:true,medicalQuestionType:"A2"}),q("10","患者入院",{multiple:true,medicalQuestionType:"X"}),q("11","患者入院",{medicalQuestionType:"B1",questionType:"B"})];
   const next=inferMedicalQuestionTypes(input);
-  assert.deepEqual(next.map(q=>q.medicalQuestionType),["A1","A2","A2","A4","A4","A3","A1","X","B1"]);
+  assert.deepEqual(next.map(q=>q.medicalQuestionType),["A1","A1","A1","A2","A4","A4","A3","A2","X","B1"]);
   assert.deepEqual(next.map(q=>q.id),input.map(q=>q.id));
   assert.deepEqual(next.map(q=>q.answer),input.map(q=>q.answer));
   assert.deepEqual(next.map(q=>q.stem),input.map(q=>q.stem));
@@ -1517,7 +1517,7 @@ test("ships the Elapse 2.1 MinerU workbench and KaTeX rendering", async () => {
   assert.match(workbench, /不会调用 AI 或消耗 AI 额度/);
   assert.match(math, /katex\.renderToString/);
   assert.match(layout, /katex\/dist\/katex\.min\.css/);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.11");
 });
 
 test("keeps the dedicated two-column dermatology MinerU converter available", async () => {
@@ -1549,18 +1549,44 @@ test("ships a small, clearly labelled demo bank", async () => {
 });
 
 test("external explanations honor export flags in visible PDF and embedded HTML archive", async () => {
-  const { buildNotePdfHtml, buildNoteArchiveHtml, collectNoteExportSections, markNoteExportBlock } = await loadNotePdfExport();
-  const q = {id:"q",category:"章",sourceNumber:"1",stem:"题干",options:[{label:"A",text:"选项"}],answer:["A"],multiple:false,explanation:"原文",personalExplanation:"DO_NOT_EXPORT_SOURCE",personalExplanationExport:false,aiExplanation:"ALLOW_AI",aiExplanationExport:true};
+  const { buildNotePdfHtml, buildNoteArchiveHtml, collectNoteExportSections, markNoteExportBlock, hasQuestionExplanation, hasExportableExternalExplanation } = await loadNotePdfExport();
+  const q = {id:"q",category:"章",sourceNumber:"1",stem:"题干",options:[{label:"A",text:"选项"}],answer:["A"],multiple:false,explanation:"原文",personalExplanation:"DO_NOT_EXPORT_SOURCE",personalExplanationExport:false,aiExplanation:"ALLOW_AI",aiExplanationExport:true,originalMetadata:{e:"RAW_HIDDEN_EXPLANATION"}};
   const notes = {q:"保留笔记\n"+markNoteExportBlock("DO_NOT_EXPORT_NOTE",false)+"\n"+markNoteExportBlock("ALLOW_NOTE",true)};
   const sections = collectNoteExportSections([q],{},[],notes);
   for (const html of [buildNotePdfHtml("题库",sections,notes),buildNoteArchiveHtml({name:"题库",questions:[q],notes})]) {
-    assert.doesNotMatch(html,/DO_NOT_EXPORT_SOURCE|DO_NOT_EXPORT_NOTE/);
+    assert.doesNotMatch(html,/DO_NOT_EXPORT_SOURCE|DO_NOT_EXPORT_NOTE|原文|RAW_HIDDEN_EXPLANATION/);
     assert.match(html,/ALLOW_AI/);
     assert.match(html,/ALLOW_NOTE/);
-    assert.match(html,/原文/);
   }
   const excluded = {...q,aiExplanation:"DO_NOT_EXPORT_AI",aiExplanationExport:false};
   assert.doesNotMatch(buildNoteArchiveHtml({name:"题库",questions:[excluded],notes}),/DO_NOT_EXPORT_AI/);
+  const original = {...q,personalExplanation:undefined,personalExplanationExport:undefined,aiExplanation:undefined,explanation:"ORIGINAL_NOT_OPTED_IN"};
+  assert.equal(hasQuestionExplanation(original),true);
+  assert.equal(hasExportableExternalExplanation(original),false);
+  assert.equal(collectNoteExportSections([original],{},[],{}).length,0);
+  assert.doesNotMatch(buildNoteArchiveHtml({name:"题库",questions:[original],notes}),/ORIGINAL_NOT_OPTED_IN|RAW_HIDDEN_EXPLANATION/);
+  const optedIn = {...original,personalExplanationExport:true};
+  assert.equal(hasExportableExternalExplanation(optedIn),true);
+  assert.match(buildNotePdfHtml("题库",collectNoteExportSections([optedIn],{},[],{}),{}),/ORIGINAL_NOT_OPTED_IN/);
+  assert.match(buildNoteArchiveHtml({name:"题库",questions:[optedIn],notes}),/ORIGINAL_NOT_OPTED_IN/);
+});
+
+test("X selection toggles all labels without grading, with selectable option text and explanation lamps", async () => {
+  const output=ts.transpileModule(await text("app/lib/practice-stats.ts"),{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
+  const {toggleAllQuestionOptions}=await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+  const q={multiple:true,answer:["A","C"],options:["A","B","C","D","E"].map(label=>({label,text:label}))};
+  assert.deepEqual(toggleAllQuestionOptions(q,["C"]),["A","B","C","D","E"]);
+  assert.deepEqual(toggleAllQuestionOptions(q,["A","B","C","D","E"]),[]);
+  assert.deepEqual(toggleAllQuestionOptions({...q,multiple:false,answer:["A"]},["A"]),["A"]);
+  const [page,css]=await Promise.all([text("app/page.tsx"),text("app/globals.css")]);
+  assert.match(page,/className="question-select-all"/);
+  assert.match(page,/onToggleAllOptions=\{toggleAllOptions\}/);
+  const selectAll=page.slice(page.indexOf("function toggleAllOptions()"),page.indexOf("function toggleExcludedOption("));
+  assert.match(selectAll,/setReviewSelections/);assert.match(selectAll,/setAnswerSelections/);assert.doesNotMatch(selectAll,/confirmPracticeAnswer|submitAnswer/);
+  assert.match(page,/hasOptionTextSelection\(event.currentTarget\)/);
+  assert.match(css,/\.answer-option-text[^\n]*user-select:text/);
+  assert.match(page,/className="sheet-explanation-lamp explanation-lamp"/);
+  assert.match(page,/checked=\{question.personalExplanationExport === true\}/);
 });
 
 test("includes the requested product flows and copy", async () => {
@@ -2348,7 +2374,7 @@ test("ships the current practice and library experience on the restrained Spatia
     text("Dockerfile"),
   ]);
 
-  assert.equal(JSON.parse(packageJson).version, "2.7.6.10");
+  assert.equal(JSON.parse(packageJson).version, "2.7.6.11");
   assert.match(readme, /## Product map/);
   assert.match(readmeZh, /## 产品地图/);
   assert.match(page, /className="home-bento"/);
@@ -2720,7 +2746,7 @@ test("builds a compact print-ready export from featured and annotated questions 
     { id: "wrong", sourceNumber: "1", category: "感染", stem: "错题", options: [{ label: "A", text: "甲" }], answer: ["A"], multiple: false },
     { id: "featured", sourceNumber: "2", category: "感染", stem: "精选", options: [{ label: "A", text: "乙" }], answer: ["A"], multiple: false },
     { id: "annotated", sourceNumber: "3", category: "感染", stem: "批注", options: [{ label: "A", text: "丙" }], answer: ["A"], multiple: false },
-    { id: "ai", sourceNumber: "4", category: "感染", stem: "AI", options: [{ label: "A", text: "丁" }], answer: ["A"], multiple: false, explanation: "解析正文", explanationSource: "AI 生成解析 · 手动保存" },
+    { id: "ai", sourceNumber: "4", category: "感染", stem: "AI", options: [{ label: "A", text: "丁" }], answer: ["A"], multiple: false, explanation: "解析正文", explanationSource: "AI 生成解析 · 手动保存", personalExplanationExport: true },
   ];
   const notes = { annotated: "> 选项 A 批注：注意鉴别" };
   const sections = collectNoteExportSections(questions, { wrong: "wrong" }, ["featured"], notes);
@@ -2744,7 +2770,7 @@ test("exports real Markdown tables with safe emphasis and full-width print layou
   assert.match(rendered, /<s>旧说法<\/s>/);
   assert.doesNotMatch(rendered, /<script>/);
   assert.match(rendered, /&lt;script&gt;/);
-  const q = {id:"table",sourceNumber:"1",category:"测试",stem:"题目",options:[{label:"A",text:"选项"}],answer:["A"],multiple:false,explanation:markdown};
+  const q = {id:"table",sourceNumber:"1",category:"测试",stem:"题目",options:[{label:"A",text:"选项"}],answer:["A"],multiple:false,explanation:markdown,personalExplanationExport:true};
   const notes = {table:markdown};
   for (const html of [buildNotePdfHtml("测试",[{title:"笔记",questions:[q]}],notes),buildNoteArchiveHtml({name:"测试",questions:[q],notes})]) {
     assert.match(html, /<article class="table-question">/);
@@ -2846,7 +2872,7 @@ test("ships the v2.1.5 curriculum-aware Pavilion and answer-sheet-number repair"
     text("package.json"),
   ]);
 
-  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.11");
   assert.match(page, /function QuestionBankVaultPage/);
   assert.match(page, /批量上传/);
   assert.match(page, /上传 \$\{selected\.length \|\| ""\} 份题库/);
@@ -2907,7 +2933,7 @@ test("ships the v2.2.1 isolated Featured session with adaptive star levels", asy
     text("app/lib/record-sync.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.11");
   assert.match(page, /sessionScope === "wrong" \|\| sessionScope === "favorite"/);
   assert.match(page, /active\.scope === "wrong" \|\| active\.scope === "favorite"/);
   assert.match(page, /if \(sessionScope === "favorite"\)/);
@@ -2925,7 +2951,7 @@ test("ships the full-page note library and structured 306 companion import", asy
     text("app/lib/medical-ai-import.ts"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.11");
   assert.match(page, /function NotesPage/);
   assert.match(page, /const \[activeTags, setActiveTags\]/);
   assert.match(page, /同时包含/);
@@ -2945,7 +2971,7 @@ test("ships v2.3.3 chapter auto-location and JSON type normalization", async () 
     text("app/globals.css"),
     text("package.json"),
   ]);
-  assert.equal(JSON.parse(manifest).version, "2.7.6.10");
+  assert.equal(JSON.parse(manifest).version, "2.7.6.11");
   assert.match(page, /currentQuestionId=\{current\.id\}/);
   assert.match(extras, /open=\{containsCurrent\}/);
   assert.match(extras, /scrollIntoView\(\{ block: "center", behavior: "smooth" \}\)/);
@@ -3003,19 +3029,22 @@ test("switching accounts restores their own notes, choices and personal AI witho
   const compiled=ts.transpileModule(fixture,{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText;
   const {rows,switchLocalLearningAccount}=await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
   rows.set("records",{notes:{q:"甲的笔记"}});rows.set("selections",{q:["A"]});
-  rows.set("bank:b",{id:"b",questions:[{id:"q",stem:"共享题干",explanation:"甲的 AI",explanationSource:"AI",aiExplanation:"外部 AI"},{id:"s",explanation:"教材",explanationSource:"教材",personalExplanation:"私人原题解析"}]});
+  rows.set("bank:b",{id:"b",questions:[{id:"q",stem:"共享题干",explanation:"甲的 AI",explanationSource:"AI",aiExplanation:"外部 AI"},{id:"s",explanation:"教材",explanationSource:"教材",personalExplanation:"私人原题解析"},{id:"source",explanation:"原书",personalExplanationExport:true}]});
   await switchLocalLearningAccount("甲");
   assert.deepEqual((await switchLocalLearningAccount("乙")).records,{});
   assert.equal(rows.get("bank:b").questions[0].explanation,undefined);
   assert.equal(rows.get("bank:b").questions[1].explanation,"教材");
   assert.equal(rows.get("bank:b").questions[0].aiExplanation,undefined);
   assert.equal(rows.get("bank:b").questions[1].personalExplanation,undefined);
+  assert.equal(rows.get("bank:b").questions[2].personalExplanationExport,undefined);
+  assert.equal(rows.get("bank:b").questions[2].explanation,"原书");
   rows.set("records",{notes:{q:"乙的笔记"}});rows.set("selections",{q:["B"]});
   const a=await switchLocalLearningAccount("甲");
   assert.deepEqual(a.records,{notes:{q:"甲的笔记"}});assert.deepEqual(a.selections,{q:["A"]});
   assert.equal(rows.get("bank:b").questions[0].explanation,"甲的 AI");
   assert.equal(rows.get("bank:b").questions[0].aiExplanation,"外部 AI");
   assert.equal(rows.get("bank:b").questions[1].personalExplanation,"私人原题解析");
+  assert.equal(rows.get("bank:b").questions[2].personalExplanationExport,true);
   const b=await switchLocalLearningAccount("乙");assert.deepEqual(b.records,{notes:{q:"乙的笔记"}});
   assert.equal(rows.get("bank:b").questions[0].explanation,undefined);
 });

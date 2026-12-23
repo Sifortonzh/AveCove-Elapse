@@ -14,7 +14,7 @@
 
   <p>
     <a href="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sifortonzh/AveCove-Elapse/actions/workflows/ci.yml/badge.svg" /></a>
-    <img alt="版本 2.7.6.10" src="https://img.shields.io/badge/version-2.7.6.10-b43d35" />
+    <img alt="版本 2.7.6.11" src="https://img.shields.io/badge/version-2.7.6.11-b43d35" />
     <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-111111?logo=nextdotjs" />
     <img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?logo=react&logoColor=white" />
     <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169e1?logo=postgresql&logoColor=white" />
@@ -27,6 +27,8 @@
 </p>
 
 > [!IMPORTANT]
+> **v2.7.6.11：** 原题解析默认不导出，答题卡标记有解析题；A2 自动识别须同时满足长度与病例关键词，选项支持原生文本复制，X 型题可一键全选。
+>
 > **v2.7.6.10：** 浏览器直接导入三段考 fdata、KQ / 三此主义及常见题目数组 JSON；保留原卷题号、章节、原题解析和待答案，不调用 AI。
 >
 > **v2.7.6.9：** 统一外部 AI 导入提示与标准红豆示例，明确原题解析、待答案、字段映射与校验规则。

@@ -21,8 +21,8 @@ export function inferMedicalQuestionTypes(items: QuizQuestion[]): QuizQuestion[]
     if (!eligible(q) || q.medicalTypeManual) return q;
     const type = shared(q)
       ? progressive.has(scope(q)) ? "A4" : "A3"
-      : q.medicalQuestionType === "A3" || q.medicalQuestionType === "A4" || q.medicalQuestionType === "A2" ? q.medicalQuestionType
-        : key(q.stem).length >= CASE_STEM_MIN_LENGTH || clinicalStem.test(q.stem) ? "A2" : "A1";
+      : q.medicalQuestionType === "A3" || q.medicalQuestionType === "A4" ? q.medicalQuestionType
+        : key(q.stem).length >= CASE_STEM_MIN_LENGTH && clinicalStem.test(q.stem) ? "A2" : "A1";
     return q.medicalQuestionType === type ? q : { ...q, medicalQuestionType: type, questionType: "A" };
   });
 }

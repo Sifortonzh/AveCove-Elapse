@@ -1002,3 +1002,15 @@ dialog.note-preview-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-
 .flashcard-guide-steps .outline-action{width:max-content;max-width:100%;text-decoration:none}
 .document-import-guidance .ai-json-actions button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:700px){.flashcard-guide-steps{grid-template-columns:minmax(0,1fr)}}
+
+/* Select real option text with the browser's native copy menu (including iPad). */
+.answer-option[role="button"]{-webkit-user-select:text;user-select:text;color:var(--ink)}
+.answer-option-text,.answer-option-text *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.answer-option[role="button"]:focus-visible{outline:2px solid var(--bean);outline-offset:2px}
+.question-body h1 .question-select-all{display:inline-flex;align-items:center;margin-inline-start:.45em;padding:.14em .55em;border:1px solid var(--line);border-radius:.4em;background:var(--surface-2);color:var(--green);font-family:inherit;font-weight:600;font-size:.72em;line-height:1.45;white-space:nowrap;vertical-align:.12em;cursor:pointer}
+.question-body h1 .question-select-all[aria-pressed="true"]{background:var(--green-soft);border-color:var(--green);color:var(--green)}
+.source-export-choice{margin-top:10px;font-size:.8rem;line-height:1.45}
+.answer-legend i.explanation-lamp,.number-grid .sheet-explanation-lamp{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8053d5;border:1px solid #fff;box-shadow:0 0 0 1px #8053d5;flex:0 0 auto}
+.number-grid .sheet-explanation-lamp{position:absolute;right:3px;bottom:3px;pointer-events:none}
+.number-grid button.no-answer .sheet-explanation-lamp{right:15px}
+.dark .answer-legend i.explanation-lamp,.dark .number-grid .sheet-explanation-lamp{background:#ba9aff;border-color:#30214c;box-shadow:0 0 0 1px #ba9aff}

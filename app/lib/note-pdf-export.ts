@@ -9,14 +9,30 @@ export type NoteExportSection = {
   questions: QuizQuestion[];
 };
 
+export function hasSourceExplanation(question: QuizQuestion) {
+  return Boolean(question.personalExplanation?.trim() || question.explanation?.trim() || question.explanationImages?.length);
+}
+
+export function hasQuestionExplanation(question: QuizQuestion) {
+  return hasSourceExplanation(question) || Boolean(question.aiExplanation?.trim());
+}
+
 export function hasExportableExternalExplanation(question: QuizQuestion) {
-  return Boolean((question.personalExplanation?.trim() && question.personalExplanationExport !== false)
+  return Boolean((hasSourceExplanation(question) && question.personalExplanationExport === true)
     || (question.aiExplanation?.trim() && question.aiExplanationExport !== false));
 }
 
 function exportQuestionExplanations(question: QuizQuestion): QuizQuestion {
   const result = { ...question };
-  if (result.personalExplanationExport === false) delete result.personalExplanation;
+  if (result.personalExplanationExport !== true) {
+    delete result.personalExplanation;
+    delete result.explanation;
+    delete result.explanationSource;
+    delete result.explanationImages;
+    // Ordinary JSON imports can also retain the same explanation in raw source metadata.
+    // Do not embed that hidden copy in an exported study-note archive.
+    delete (result as QuizQuestion & { originalMetadata?: unknown }).originalMetadata;
+  }
   if (result.aiExplanationExport === false) delete result.aiExplanation;
   return result;
 }
@@ -57,8 +73,7 @@ export function collectNoteExportSections(
   });
   const featured = take((question) => favoriteIds.has(question.id));
   const annotated = take((question) => hasOptionAnnotation(exportableNoteMarkdown(notes[question.id] ?? ""))
-    || hasExportableExternalExplanation(question)
-    || Boolean(question.explanation?.trim() && /AI/i.test(question.explanationSource ?? "")));
+    || hasExportableExternalExplanation(question));
   const written = take(question => Boolean(exportableNoteMarkdown(notes[question.id] ?? "")));
   return [
     { title: "精选题", questions: featured },

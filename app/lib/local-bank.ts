@@ -293,7 +293,7 @@ export async function switchLocalLearningAccount(owner: string) {
       explanations[question.id] = { ...explanations[question.id], aiExplanation: question.aiExplanation, aiExplanationExport: question.aiExplanationExport };
       delete base.aiExplanation; delete base.aiExplanationExport;
     }
-    if (question.personalExplanation !== undefined) {
+    if (question.personalExplanation !== undefined || question.personalExplanationExport !== undefined) {
       explanations[question.id] = { ...explanations[question.id], personalExplanation: question.personalExplanation, personalExplanationExport: question.personalExplanationExport };
       delete base.personalExplanation; delete base.personalExplanationExport;
     }
@@ -311,7 +311,7 @@ export async function switchLocalLearningAccount(owner: string) {
 export async function archiveBankNotes(bank: SavedQuestionBank, notes: Record<string, string>, favorites: string[]) {
   const owner = await readValue<string>(LEARNING_OWNER_KEY) ?? "guest";
   const selected = new Set(favorites);
-  const questions = bank.questions.filter(q => notes[q.id]?.trim() || selected.has(q.id) || q.aiExplanation?.trim() || q.personalExplanation?.trim() || (q.explanation?.trim() && /AI/i.test(q.explanationSource ?? "")));
+  const questions = bank.questions.filter(q => notes[q.id]?.trim() || selected.has(q.id) || q.aiExplanation?.trim() || q.personalExplanation?.trim() || (q.explanation?.trim() && /AI/i.test(q.explanationSource ?? "")) || (q.personalExplanationExport === true && (q.explanation?.trim() || q.explanationImages?.length)));
   const archive: ArchivedBankNotes = { id: bank.id, name: bank.name, archivedAt: new Date().toISOString(), questions,
     notes: Object.fromEntries(questions.filter(q => notes[q.id]).map(q => [q.id, notes[q.id]])) };
   await writeValues([[`note-archive:${owner}:${bank.id}`, archive]], false);

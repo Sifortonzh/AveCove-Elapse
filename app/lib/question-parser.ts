@@ -28,6 +28,7 @@ export type QuizQuestion = {
   aiExplanation?: string;
   personalExplanation?: string;
   aiExplanationExport?: boolean;
+  /** Account-local opt-in for exporting the displayed source explanation into study notes. */
   personalExplanationExport?: boolean;
   explanationSource?: string;
   answerSource?: string;
